@@ -49,14 +49,14 @@ jobs:
       - run: npm run build
 
   # Browser checks (npm run e2e) in the runner's preinstalled Google Chrome (playwright-core channel 'chrome'),
-  # split over two shards; every e2e file starts its own server on a free port.
+  # split over three shards; every e2e file starts its own server on a free port.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/2', '2/2']
+        shard: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

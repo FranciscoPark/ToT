@@ -230,3 +230,7 @@
 
 .lost-panel { display: grid; gap: 16px; padding: 16px; border-radius: var(--l-radius); background: var(--l-surface); border: 1px solid var(--l-warn); }
 .lost-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Own row on the results table: emphasis only (no text marker that could collide with a nickname). */
+.results-table tr.me td { background: color-mix(in srgb, var(--accent, var(--fg)) 14%, transparent); font-weight: 600; }
+.results-table tr.me td:first-child { box-shadow: inset 3px 0 0 var(--accent, var(--fg)); }

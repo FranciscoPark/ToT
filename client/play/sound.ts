@@ -1,33 +1,29 @@
 import type { GameEvent } from '../../shared/index.ts';
+import { DEFAULT_SOUND, loadSound, saveSound, type SoundPrefs } from '../settings/sound.ts';
 
 /*
  * Small synthesized sound effects (Web Audio, no files). The AudioContext is created on the first key press, as
- * browsers require a user gesture. Mute is stored per browser.
+ * browsers require a user gesture. Volume and mute are the shared sound preferences (settings/sound.ts), which the
+ * settings screen edits too.
  */
 
-const KEY = 'tot.mute';
-
-let ctx: AudioContext | null = null;
-let muted = (() => {
-  try {
-    return localStorage.getItem(KEY) === '1';
-  } catch {
-    return false;
-  }
-})();
+let prefs: SoundPrefs = loadSound();
 const listeners = new Set<() => void>();
+let ctx: AudioContext | null = null;
 
 export function isMuted(): boolean {
-  return muted;
+  return prefs.muted;
 }
 
 export function setMuted(m: boolean): void {
-  muted = m;
-  try {
-    localStorage.setItem(KEY, m ? '1' : '0');
-  } catch {
-    /* blocked storage */
-  }
+  prefs = { ...loadSound(), muted: m };
+  saveSound(prefs);
+  for (const l of listeners) l();
+}
+
+/** Pick up what the settings screen saved (volume, mute); call when a game screen mounts. */
+export function refreshSoundPrefs(): void {
+  prefs = loadSound();
   for (const l of listeners) l();
 }
 
@@ -72,7 +68,7 @@ interface Tone {
 }
 
 function play(tones: Tone[]): void {
-  if (muted || !ctx || ctx.state === 'closed') return;
+  if (prefs.muted || !ctx || ctx.state === 'closed') return;
   const t0 = ctx.currentTime;
   for (const tn of tones) {
     const start = t0 + (tn.delay ?? 0) / 1000;
@@ -82,7 +78,7 @@ function play(tones: Tone[]): void {
     osc.type = tn.type ?? 'square';
     osc.frequency.setValueAtTime(tn.f, start);
     if (tn.to) osc.frequency.exponentialRampToValueAtTime(tn.to, end);
-    const peak = (tn.gain ?? 0.06) * 0.8;
+    const peak = (tn.gain ?? 0.06) * 0.8 * (prefs.volume / DEFAULT_SOUND.volume);
     g.gain.setValueAtTime(0.0001, start);
     g.gain.exponentialRampToValueAtTime(peak, start + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0001, end);
