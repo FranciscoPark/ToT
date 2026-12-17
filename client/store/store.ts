@@ -173,7 +173,11 @@ export function createStore(conn: Connection): Store {
     for (const fn of subs) fn();
   };
   conn.onAny((msg) => set(reduce(state, msg)));
-  conn.onState((c) => set({ ...state, conn: c }));
+  conn.onState((c) => {
+    // Left for good (idle) or gave up (lost): the room is gone, the screens go back to home.
+    const gone = (c.status === 'idle' || c.status === 'lost') && state.room !== null;
+    set(gone ? { ...initialState(), conn: c, lastError: state.lastError } : { ...state, conn: c });
+  });
   return {
     conn,
     get: () => state,
