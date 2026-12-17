@@ -2,4 +2,15 @@
 export const play = {
   'play.hold': 'Hold',
   'play.next': 'Next',
+  'play.board': 'Your board',
+  'play.mute': 'Sound on',
+  'play.unmute': 'Sound off',
+  'play.out': 'Out',
+  'play.over': 'Game over',
+  'play.lines': 'Lines',
+  'play.pieces': 'Pieces',
+  'play.time': 'Time',
+  'play.restart': 'Play again',
+  'play.home': 'Home',
+  'play.help': '← → move · ↓ soft drop · Space hard drop · ↑/X rotate · Z rotate back · C hold · M mute · R restart',
 } as const;

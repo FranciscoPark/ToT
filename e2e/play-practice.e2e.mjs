@@ -1,0 +1,119 @@
+// Practice mode with real key presses: DAS, line clears (a planner picks the moves, checked against the engine
+// piece by piece), and top-out by hard-dropping in place.
+import { createGame, step } from '../shared/index.ts';
+import { assert, done, launchBrowser, onExit, screenshot, startApp, test } from './lib.mjs';
+
+const app = await startApp();
+onExit(() => app.close());
+const browser = await launchBrowser();
+onExit(() => browser.close());
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const problems = [];
+page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`));
+page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+
+const SEED = 4242;
+const attr = (name) => page.$eval('[data-testid="playfield"]', (el, n) => el.dataset[n], name);
+const num = async (name) => Number(await attr(name));
+const open = async (seed = SEED) => {
+  await page.goto(`${app.url}/practice?seed=${seed}`);
+  await page.waitForSelector('[data-testid="playfield"]', { state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.x !== undefined);
+  await page.locator('body').click();
+};
+
+// ---- planner: choose rotation + shift per piece with the same engine the page runs ----------------------------
+const ACTIONS = { cw: 'ArrowUp', ccw: 'KeyZ', left: 'ArrowLeft', right: 'ArrowRight', hardDrop: 'Space' };
+function score(g, lines) {
+  let holes = 0;
+  let agg = 0;
+  const heights = [];
+  for (let x = 0; x < 10; x++) {
+    let h = 0;
+    for (let y = 39; y >= 0; y--) if (g.matrix[y * 10 + x]) { h = y + 1; break; }
+    heights.push(h);
+    agg += h;
+    for (let y = 0; y < h; y++) if (!g.matrix[y * 10 + x]) holes++;
+  }
+  let bump = 0;
+  for (let x = 1; x < 10; x++) bump += Math.abs(heights[x] - heights[x - 1]);
+  return lines * 8 - holes * 6 - agg * 0.5 - bump * 0.4;
+}
+function plan(g) {
+  let best = null;
+  for (const rot of [[], ['cw'], ['cw', 'cw'], ['ccw']]) {
+    for (let dx = -5; dx <= 5; dx++) {
+      const moves = [...rot, ...Array(Math.abs(dx)).fill(dx < 0 ? 'left' : 'right'), 'hardDrop'];
+      const r = step(g, moves.map((t) => ({ t })), g.lastMs);
+      const lock = r.events.find((e) => e.t === 'lock');
+      if (!lock || r.state.dead) continue;
+      const s = score(r.state, lock.info.lines);
+      if (!best || s > best.s) best = { s, moves, state: r.state, lines: lock.info.lines };
+    }
+  }
+  return best;
+}
+
+await test('holding left slides the piece to the wall (DAS then ARR)', async () => {
+  await open();
+  const x0 = await num('x');
+  assert(x0 > 0, `piece should start away from the wall, x=${x0}`);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(100);
+  const early = await num('x');
+  assert(early === x0 - 1, `one step on press, before DAS (x ${x0} -> ${early})`);
+  await page.waitForTimeout(500);
+  await page.keyboard.up('ArrowLeft');
+  assert((await num('x')) === 0, `slid to the wall, x=${await attr('x')}`);
+  await screenshot(page, 'play-practice-start');
+});
+
+await test('real key presses clear lines (checked against the engine every piece)', async () => {
+  await open();
+  let g = createGame({ seed: SEED });
+  let totalLines = 0;
+  for (let piece = 1; piece <= 60 && totalLines < 4; piece++) {
+    const p = plan(g);
+    assert(p, 'planner found no move');
+    for (const m of p.moves) {
+      await page.keyboard.press(ACTIONS[m]);
+      await page.waitForTimeout(8);
+    }
+    g = p.state;
+    totalLines = g.stats.lines;
+    await page.waitForFunction((n) => Number(document.querySelector('[data-testid="playfield"]').dataset.pieces) === n, piece, { timeout: 3000 });
+    assert((await num('lines')) === totalLines, `after piece ${piece}: page has ${await attr('lines')} lines, engine ${totalLines}`);
+  }
+  assert(totalLines >= 4, `cleared ${totalLines} lines`);
+  await screenshot(page, 'play-practice-lines');
+});
+
+await test('top-out shows the game-over panel; restart starts a fresh game', async () => {
+  await open(99);
+  for (let i = 0; i < 40; i++) {
+    if (await page.$('[data-testid="practice-over"]')) break;
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(25);
+  }
+  await page.waitForSelector('[data-testid="practice-over"]', { state: 'visible', timeout: 5000 });
+  assert((await attr('dead')) === 'true', 'dead flag');
+  await screenshot(page, 'play-practice-over');
+  await page.keyboard.press('KeyR');
+  await page.waitForSelector('[data-testid="practice-over"]', { state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('[data-testid="playfield"]').dataset.pieces === '0');
+  assert((await attr('dead')) === 'false', 'new game is alive');
+});
+
+await test('mute toggle', async () => {
+  const btn = page.locator('.play-mute');
+  const before = await btn.getAttribute('aria-pressed');
+  await btn.click();
+  assert((await btn.getAttribute('aria-pressed')) !== before, 'aria-pressed flipped');
+  await btn.click();
+});
+
+await test('no console or page errors', async () => {
+  assert(problems.length === 0, problems.join('\n'));
+});
+
+await done();

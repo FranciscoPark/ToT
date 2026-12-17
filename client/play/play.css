@@ -1,0 +1,103 @@
+/* Hallmark · check · genre: playful · built: the project · redesign: polish */
+/* PLAY LANE: own board, hold, next. Sizes come from the board area (JS sets --cell / --mini); colours from tokens. */
+.playfield {
+  --pf-fg: var(--fg);
+  --pf-surface: var(--surface, var(--bg));
+  --pf-accent: var(--accent, var(--fg));
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2vmin;
+  width: 100%;
+  height: 100%;
+  min-height: 60vh;
+  box-sizing: border-box;
+  padding: 1vmin;
+  color: var(--pf-fg);
+}
+.playfield-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1vmin;
+  flex: 0 0 auto;
+  min-width: calc(var(--mini, 20px) * 4);
+}
+.playfield .label {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.7;
+}
+.playfield .slot-canvas { display: block; }
+.playfield-board {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  max-width: calc(100vmin * 0.62);
+  overflow: hidden;
+}
+.board-frame {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+}
+.board-canvas { display: block; border-radius: 4px; }
+.board-meter {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: calc(var(--cell, 20px) * 2);
+  bottom: 0;
+  width: calc(var(--cell, 20px) * 0.4);
+}
+.board-meter > * { height: 100%; }
+.play-mute {
+  margin-top: auto;
+  padding: 0.35rem 0.7rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--pf-fg);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.play-mute:hover, .play-mute:focus-visible { opacity: 1; }
+.play-out, .play-over {
+  position: absolute;
+  inset: calc(var(--cell, 20px) * 2) 0 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: color-mix(in srgb, var(--pf-surface) 82%, transparent);
+  font-weight: 700;
+}
+.play-out { font-size: 1.6rem; letter-spacing: 0.05em; pointer-events: none; }
+.play-over h2 { margin: 0; text-wrap: balance; font-size: 1.5rem; }
+.play-over dl { display: grid; grid-template-columns: auto auto; gap: 0.25rem 1.5rem; margin: 0; }
+.play-over dt { opacity: 0.7; }
+.play-over dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.play-over-actions { display: flex; gap: 0.6rem; }
+.play-over-actions button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: var(--pf-fg);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.play-over-actions button:first-child { background: var(--pf-accent); border-color: var(--pf-accent); color: var(--on-accent, var(--bg)); }
+.practice-screen { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
+.practice-screen .playfield { flex: 1 1 auto; min-height: 0; }
+.practice-help { margin: 0; padding: 0.4rem 1rem 0.8rem; text-align: center; font-size: 0.8rem; opacity: 0.65; }
+@media (prefers-reduced-motion: reduce) { .board-canvas { transition: none; } }
+
+.play-mute:active, .play-over-actions button:active { transform: translateY(1px); }
+.play-mute:focus-visible, .play-over-actions button:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+.playfield .slot-canvas { background: var(--pf-surface); border-radius: 4px; }
