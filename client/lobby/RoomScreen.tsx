@@ -4,6 +4,7 @@ import { inviteUrl, navigate } from '../app/router.ts';
 import { errorText, type MessageKey, useI18n } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
 import { canStart, missingReady, readyPlayers, ROOM_TOAST_ERRORS, seatSlots, toggleTargeting } from './forms.ts';
+import { HowToPlayButton } from './HowToPlay.tsx';
 import './lobby.css';
 
 /** Waiting room: seats and ready state, host settings, invite link, spectators, start. */
@@ -63,6 +64,7 @@ export function RoomScreen() {
           </p>
         </div>
         <InviteLink url={url} />
+        <HowToPlayButton />
         <button type="button" className="btn ghost" data-testid="leave" onClick={leave}>
           {t('room.leave')}
         </button>

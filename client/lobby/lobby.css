@@ -117,13 +117,13 @@
 .join-row { display: flex; align-items: end; gap: 12px; }
 .join-row .code-field { flex: 1; }
 .join-row .btn { min-width: 96px; min-height: 46px; }
-.home-foot { display: flex; gap: 12px; justify-content: space-between; }
+.home-foot { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
 .invite-note { display: grid; gap: 2px; padding: 16px 16px; border-radius: var(--l-radius); background: var(--l-surface); border: 1px solid var(--l-line); }
 .invite-note span { color: var(--l-muted); font-size: 0.9rem; }
 
 /* Waiting room */
 .room-screen { display: grid; gap: 20px; align-content: start; max-width: 1100px; margin: 0 auto; width: 100%; }
-.room-head { display: grid; grid-template-columns: auto 1fr auto; gap: 24px; align-items: end; }
+.room-head { display: grid; grid-template-columns: auto 1fr auto auto; gap: 24px; align-items: end; }
 .room-code { font-size: clamp(2.4rem, 5vw, 3.4rem); font-weight: 800; letter-spacing: 0.18em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .invite { display: grid; gap: 8px; min-width: 0; }
 .invite-row { display: flex; gap: 8px; }
@@ -190,3 +190,29 @@
   .room-head { grid-template-columns: 1fr; align-items: start; }
 }
 @media (prefers-reduced-motion: reduce) { .lobby .btn { transition: none; } }
+
+/* How-to-play dialog */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.dialog { --l-surface: var(--surface, color-mix(in srgb, var(--fg) 6%, var(--bg))); --l-line: var(--border, color-mix(in srgb, var(--fg) 18%, var(--bg))); --l-muted: var(--fg-muted, color-mix(in srgb, var(--fg) 64%, var(--bg))); --l-raised: var(--surface-2, color-mix(in srgb, var(--fg) 11%, var(--bg))); --l-accent: var(--accent, var(--fg)); --l-on-accent: var(--on-accent, var(--bg)); --l-radius: 8px; }
+.dialog { box-sizing: border-box; width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: grid; gap: 24px; padding: 24px; border-radius: 16px; background: var(--bg); color: var(--fg); border: 1px solid var(--l-line); font: 16px/1.45 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+.dialog :is(h2, h3, p, ul, dl) { margin: 0; padding: 0; }
+.dialog h2 { font-size: 1.3rem; font-weight: 750; }
+.dialog h3 { font-size: 1rem; font-weight: 650; margin-bottom: 8px; }
+.dialog .muted { color: var(--l-muted); }
+.dialog .hint { font-size: 0.85rem; margin-top: 8px; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.dialog .btn { appearance: none; font: inherit; font-weight: 600; cursor: pointer; min-height: 44px; padding: 0 20px; border-radius: var(--l-radius); border: 1px solid var(--l-line); background: transparent; color: var(--fg); }
+.dialog .btn.small { min-height: 36px; padding: 0 16px; }
+.dialog .btn:active { transform: translateY(1px); }
+.dialog :is(button):focus-visible { outline: 2px solid var(--l-accent); outline-offset: 2px; }
+.keys-table { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.keys-table > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; border-bottom: 1px solid var(--l-line); }
+.keys-table dt { color: var(--l-muted); }
+.keys-table dd { margin: 0; }
+.dialog kbd { display: inline-block; min-width: 32px; padding: 4px 8px; text-align: center; font: inherit; font-weight: 650; font-size: 0.9rem; border: 1px solid var(--l-line); border-bottom-width: 3px; border-radius: 8px; background: var(--l-raised); }
+.attack-table { width: 100%; border-collapse: collapse; }
+.attack-table th, .attack-table td { padding: 8px 0; text-align: left; border-bottom: 1px solid var(--l-line); }
+.attack-table th { font-size: 0.85rem; font-weight: 600; color: var(--l-muted); }
+.attack-table .num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }
+.bullets { display: grid; gap: 8px; padding-left: 20px !important; list-style: disc; }
+@media (max-width: 600px) { .keys-table { grid-template-columns: 1fr; } }
