@@ -20,6 +20,7 @@ import {
   ROUND_RESULT_MS,
   scaleWithCarry,
   type ServerMsg,
+  type ServerMsgOf,
   type TargetMode,
 } from '../../shared/index.ts';
 import type { RoomService, Session } from '../hub.ts';
@@ -89,7 +90,9 @@ interface Round {
   places: Map<PlayerId, number>;
   /** ms since round start when each player went out. */
   outAt: Map<PlayerId, number>;
-  boards: Map<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null }>;
+  boards: Map<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null; gid?: number }>;
+  /** Every garbage message sent this round, by target (a reloaded page gets the ones after its last board again). */
+  garbageLog: Map<PlayerId, ServerMsgOf<'garbage'>[]>;
   targets: Record<PlayerId, PlayerId | null>;
   /** Pre-rolled random target per player, so the arrows show who the next attack hits. */
   rolled: Map<PlayerId, PlayerId>;
@@ -117,6 +120,8 @@ export class Room {
   readonly members = new Map<PlayerId, Member>();
   readonly stats: RoomStats = { attacks: 0, attackLines: 0, garbageMsgs: 0, garbageLines: 0, rounds: 0, matches: 0 };
   private round: Round | null = null;
+  private lastResult: ServerMsgOf<'roundEnd'> | null = null;
+  private lastMatch: ServerMsgOf<'matchEnd'> | null = null;
   private roundNo = 0;
   private phaseEndsAt: number | null = null;
   private nextOrder = 0;
@@ -282,7 +287,24 @@ export class Room {
     this.cancelEmpty();
     s.welcome(this.view(), { spectator: m.seat === null, resumed: true });
     s.send({ t: 'resume', round: this.snapshot() });
+    if (s.reloaded) this.redeliver(s);
     this.broadcastRoom();
+  }
+
+  /**
+   * A reloaded page only has the resume snapshot: its own board as of its last `board` message (with `gid`, the last
+   * garbage it had taken in). Send it the garbage after that again, except what the stream replays anyway (still
+   * unacked), so every garbage message reaches the game exactly once. Also the result it may have missed.
+   */
+  private redeliver(s: Session) {
+    const r = this.round;
+    if (r && !r.ended && r.players.includes(s.id)) {
+      const gid = r.boards.get(s.id)?.gid ?? 0;
+      const replayed = new Set((s.unacked?.() ?? []).flatMap((m) => (m.t === 'garbage' ? [m.id] : [])));
+      for (const g of r.garbageLog.get(s.id) ?? []) if (g.id > gid && !replayed.has(g.id)) s.send(g);
+    }
+    if (this.phase === 'roundEnd' && this.lastResult) s.send(this.lastResult);
+    if (this.phase === 'matchEnd' && this.lastMatch) s.send(this.lastMatch);
   }
 
   /**
@@ -435,7 +457,7 @@ export class Room {
           m.boardCount = 0;
         }
         if (++m.boardCount > MAX_BOARDS_PER_SEC) return;
-        r.boards.set(s.id, { cells: msg.cells, pending: msg.pending, pieces: msg.pieces, hold: msg.hold });
+        r.boards.set(s.id, { cells: msg.cells, pending: msg.pending, pieces: msg.pieces, hold: msg.hold, ...(msg.gid !== undefined && { gid: msg.gid }) });
         const out: ServerMsg = { t: 'board', from: s.id, cells: msg.cells, pending: msg.pending };
         for (const x of this.members.values()) if (x.s.id !== s.id) x.s.send(out);
         return;
@@ -539,6 +561,7 @@ export class Room {
       lastAttacker: new Map(),
       sent: new Map(ids.map((id) => [id, 0])),
       garbageId: 0,
+      garbageLog: new Map(),
       ended: false,
     };
     this.setPhase('countdown', this.round.startAt, () => {
@@ -607,7 +630,8 @@ export class Room {
     const wins = this.winsRecord();
     const champion = [...this.members.values()].find((m) => m.inMatch && m.wins >= this.settings.winsToMatch);
     const nextAt = now + ROUND_RESULT_MS;
-    this.broadcast({ t: 'roundEnd', round: r.n, winner, standings, wins, matchOver: !!champion, nextAt: champion ? null : nextAt });
+    this.lastResult = { t: 'roundEnd', round: r.n, winner, standings, wins, matchOver: !!champion, nextAt: champion ? null : nextAt };
+    this.broadcast(this.lastResult);
     this.setPhase('roundEnd', nextAt, () => (champion && this.members.has(champion.s.id) ? this.matchEnd(champion) : this.countdown()));
     this.broadcastRoom();
   }
@@ -618,7 +642,8 @@ export class Room {
       m.ready = false;
       m.rematch = false;
     }
-    this.broadcast({ t: 'matchEnd', winner: champion.s.id, wins: this.winsRecord() });
+    this.lastMatch = { t: 'matchEnd', winner: champion.s.id, wins: this.winsRecord() };
+    this.broadcast(this.lastMatch);
     this.setPhase('matchEnd', this.env.clock.now() + MATCH_END_MS, () => {
       this.toLobby();
       this.broadcastRoom();
@@ -693,7 +718,11 @@ export class Room {
     if (b.lines > 0) {
       this.stats.garbageMsgs++;
       this.stats.garbageLines += b.lines;
-      target.s.send({ t: 'garbage', id: ++r.garbageId, lines: b.lines, hole: Math.floor(this.env.random() * COLS), from });
+      const g: ServerMsgOf<'garbage'> = { t: 'garbage', id: ++r.garbageId, lines: b.lines, hole: Math.floor(this.env.random() * COLS), from };
+      let log = r.garbageLog.get(to);
+      if (!log) r.garbageLog.set(to, (log = []));
+      log.push(g);
+      target.s.send(g);
     }
     this.updateTargets();
   }

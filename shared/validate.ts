@@ -53,7 +53,7 @@ function checkClient(m: Obj): boolean {
     case 'create':
       return isStr(m.name, 64) && typeof m.v === 'number';
     case 'join':
-      return isStr(m.code, 16) && isStr(m.name, 64) && typeof m.v === 'number' && (m.token === undefined || isStr(m.token, 64)) && (m.ack === undefined || isInt(m.ack, 0, 1e9)) && (m.spectate === undefined || typeof m.spectate === 'boolean') && (m.fresh === undefined || typeof m.fresh === 'boolean');
+      return isStr(m.code, 16) && isStr(m.name, 64) && typeof m.v === 'number' && (m.token === undefined || isStr(m.token, 64)) && (m.ack === undefined || isInt(m.ack, 0, 1e9)) && (m.spectate === undefined || typeof m.spectate === 'boolean') && (m.fresh === undefined || typeof m.fresh === 'boolean') && (m.reload === undefined || typeof m.reload === 'boolean');
     case 'leave':
     case 'start':
     case 'rematch':
@@ -67,7 +67,7 @@ function checkClient(m: Obj): boolean {
     case 'target':
       return isMode(m.mode) && (m.player === undefined || m.player === null || isId(m.player));
     case 'board':
-      return typeof m.cells === 'string' && decodeBoard(m.cells) !== null && isInt(m.pending, 0, 999) && isInt(m.pieces, 0, 1e6) && (m.hold === null || PIECE_KINDS.includes(m.hold as PieceKind));
+      return typeof m.cells === 'string' && decodeBoard(m.cells) !== null && isInt(m.pending, 0, 999) && isInt(m.pieces, 0, 1e6) && (m.hold === null || PIECE_KINDS.includes(m.hold as PieceKind)) && (m.gid === undefined || isInt(m.gid, 0, 1e9));
     case 'attack':
       return isInt(m.lines, 1, 99) && isInt(m.seq, 0, 1e9);
     case 'dead':

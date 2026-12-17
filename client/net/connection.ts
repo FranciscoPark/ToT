@@ -11,6 +11,7 @@ import {
   RECONNECT_BACKOFF_MS,
   RECONNECT_GRACE_MS,
   ReliableChannel,
+  type ChannelState,
   RESEND_MS,
   type ServerMsg,
   type ServerMsgOf,
@@ -62,6 +63,8 @@ export interface ConnectionOptions {
 }
 
 const TOKEN_KEY = 'tot.session';
+/** The reliable stream (sequence numbers, unacked attacks/dead/...) so a page reload resends what was in flight. */
+const STREAM_KEY = 'tot.stream';
 
 type Handler<T extends ServerMsgType> = (msg: ServerMsgOf<T>) => void;
 
@@ -84,6 +87,14 @@ export class Connection {
   private readonly clock: Clock;
   /** A welcome came in on this Connection: its reliable channel has history (false right after a page reload). */
   private welcomed = false;
+  /** The stream came back from sessionStorage after a reload (join.reload instead of join.fresh). */
+  private restoredStream = false;
+  private you = '';
+  /** Round of the garbage ids below. */
+  private garbageRound = 0;
+  /** Highest garbage id handed to the game this round; stamped on every board as `gid` (after a reload the server
+   * sends the garbage after the last board's gid again). */
+  private gid = 0;
   private readonly url: string;
   private readonly connectFn: (url: string) => Transport;
   private readonly storage: ConnectionOptions['storage'];
@@ -96,6 +107,17 @@ export class Connection {
     try {
       const saved = this.storage?.getItem(TOKEN_KEY);
       if (saved) this.session = JSON.parse(saved);
+      const stream = this.session && this.storage?.getItem(STREAM_KEY);
+      if (stream) {
+        const st = JSON.parse(stream) as { token: string; you: string; round: number; gid: number; state: ChannelState<ClientMsg> };
+        if (st.token === this.session!.token) {
+          this.channel.restore(st.state);
+          this.you = st.you;
+          this.garbageRound = st.round;
+          this.gid = st.gid;
+          this.restoredStream = true;
+        }
+      }
     } catch {
       this.session = null;
     }
@@ -145,7 +167,10 @@ export class Connection {
 
   /** Send a message. Reliable types queue while the link is down and go out on resume; latest-wins types drop. */
   send(msg: Exclude<ClientMsg, { t: 'create' | 'join' }>): void {
+    // Garbage dispatched before this lock is in the board's pending count by now (the play loop drains every frame).
+    if (msg.t === 'board') msg = { ...msg, gid: this.gid };
     this.channel.send(msg, this.clock.now());
+    if (isReliable(msg.t)) this.persistStream();
   }
 
   /** Leave the room for good. */
@@ -205,7 +230,7 @@ export class Connection {
     if (!t || !this.intent) return;
     let m: ClientMsgOf<'create'> | ClientMsgOf<'join'>;
     if (this.session && this.intent.t === 'join' && this.session.code === this.intent.code) {
-      m = { t: 'join', code: this.session.code, name: this.session.name, v: PROTOCOL_VERSION, token: this.session.token, ack: this.channel.receivedSeq, fresh: this.welcomed ? undefined : true };
+      m = { t: 'join', code: this.session.code, name: this.session.name, v: PROTOCOL_VERSION, token: this.session.token, ack: this.channel.receivedSeq, ...(!this.welcomed && (this.restoredStream ? { reload: true } : { fresh: true })) };
     } else if (this.intent.t === 'create') {
       m = { t: 'create', name: this.intent.name, v: PROTOCOL_VERSION };
     } else {
@@ -217,10 +242,38 @@ export class Connection {
   private onFrame(data: string) {
     this.lastHeard = this.clock.now();
     for (const msg of this.channel.receive(data)) this.dispatch(msg);
+    this.persistStream();
+  }
+
+  /** Save the stream so a reload can carry on with it (sessionStorage writes are synchronous). */
+  private persistStream() {
+    if (!this.session || !this.storage) return;
+    try {
+      this.storage.setItem(STREAM_KEY, JSON.stringify({ token: this.session.token, you: this.you, round: this.garbageRound, gid: this.gid, state: this.channel.state() }));
+    } catch {
+      /* blocked storage: a reload falls back to join.fresh */
+    }
+  }
+
+  private newRound(round: number, gid: number) {
+    if (round !== this.garbageRound) {
+      this.garbageRound = round;
+      this.gid = 0;
+    }
+    this.gid = Math.max(this.gid, gid);
   }
 
   private dispatch(msg: ServerMsg) {
     switch (msg.t) {
+      case 'start':
+        this.newRound(msg.round, 0);
+        break;
+      case 'resume':
+        if (msg.round) this.newRound(msg.round.round, msg.round.boards[this.you]?.gid ?? 0);
+        break;
+      case 'garbage':
+        this.gid = Math.max(this.gid, msg.id);
+        break;
       case 'welcome': {
         if (!msg.resumed) this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t) });
         const t = this.transport!;
@@ -233,6 +286,8 @@ export class Connection {
           /* blocked storage: resume works until reload */
         }
         this.welcomed = true;
+        this.you = msg.you;
+        this.persistStream();
         this.attempt = 0;
         this.setState({ status: 'connected', rttMs: this.state.rttMs, deadline: null });
         this.ping();
@@ -337,6 +392,7 @@ export class Connection {
     this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
     try {
       this.storage?.removeItem(TOKEN_KEY);
+      this.storage?.removeItem(STREAM_KEY);
     } catch {
       /* ignore */
     }

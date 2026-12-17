@@ -1,5 +1,5 @@
 // Connection stability in a running round: a dropped socket restored inside the 10 s grace (keeps playing, garbage
-// sent = garbage received), restored after it (out for the round, back next round), reload mid-round resumes, the
+// sent = garbage received), restored after it (out for the round, seat held, back next round), reload mid-round resumes, the
 // host's tab closing moves the host badge, and a frozen (background-like) tab catches up instead of stalling.
 import { assert, done, screenshot, test } from './lib.mjs';
 import {
@@ -63,22 +63,27 @@ await test('socket dropped for 3 s inside the grace: keeps playing, sent garbage
   await screenshot(b.page, 'versus-stability-resumed');
 });
 
-await test('socket down for 13 s: out of the round and the room, rejoins as a new player and plays the next round', async () => {
-  // Server rule (decision_needed 7): past the 10 s grace the seat is given up; the client offers "rejoin".
+await test('socket down for 13 s: out of the round only, the seat is held, back in the same seat for the next round', async () => {
+  // Server rule (decision_needed #24): past the 10 s grace the player is out of that round, but seat, name and wins
+  // are held; the client keeps reconnecting and resumes the same seat.
   const [a, b, gone] = await startRoom(['Stay', 'Other', 'Gone'], 2);
   await blockSocket(gone, true);
   await cutSocket(gone);
   await sleep(11500);
+  // Past the grace: the banner says the seat is held, no rejoin panel.
+  const banner = await gone.page.locator('.conn-banner').first().innerText();
+  assert(/자리|seat/i.test(banner), `banner: ${banner}`);
+  assert((await gone.page.locator('[data-testid="lost-panel"]').count()) === 0, 'no rejoin panel while the seat is held');
   await blockSocket(gone, false);
-  await gone.page.waitForSelector('[data-testid="lost-panel"]', { timeout: 15000 });
+  await gone.page.waitForFunction(() => !document.querySelector('.conn-banner'), null, { timeout: 15000 });
+  assert((await gone.page.locator('[data-testid="lost-panel"]').count()) === 0, 'never lost');
   assert((await ds(a, 'dead')) === 'false' && (await ds(b, 'dead')) === 'false', 'the others kept playing');
-  await gone.page.click('[data-testid="rejoin"]');
-  await gone.page.waitForSelector('[data-testid="spectating"], [data-testid="playfield"], [data-testid="room"]', { timeout: 10000 });
-  await dieFast(b); // Stay wins the round; Gone watched it from a waiting seat
+  await dieFast(b); // Stay wins the round; Gone watched the rest of it from its own seat
   await waitResult(a, 20000);
   await a.page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.pieces === '0' && !document.querySelector('[data-testid="round-result"]'), null, { timeout: 20000 });
   await waitPlaying(gone, 20000);
   assert((await ds(gone, 'dead')) === 'false' && (await ds(gone, 'pieces')) === '0', 'Gone plays round 2 on a fresh board');
+  await screenshot(gone.page, 'versus-stability-held-seat');
 });
 
 await test('reload mid-round resumes the same board', async () => {
