@@ -1,5 +1,14 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type GameState, type GarbageBatch, NEXT_COUNT, type TargetMode, suddenDeathStage, COLS, cellsOf, decodeBoard, ghostOf } from '../../shared/index.ts';
+import { navigate } from '../app/router.ts';
 import { useI18n } from '../i18n/index.ts';
+import { loadHandling, TARGET_KEYS } from '../settings/handling.ts';
+import { send, store, useStore } from '../store/store.ts';
+import { InputHandler } from './input.ts';
+import { PlayLoop } from './loop.ts';
+import { DRAWN_ROWS, drawBoard, drawSlot, type Effect, readPalette, rowsCompletedBy } from './render.ts';
+import { isMuted, playSound, setMuted, soundsFor, subscribeMuted, unlockAudio } from './sound.ts';
+import './play.css';
 
 export interface PlayFieldProps {
   /** 'versus' plays the round in the store (seed, start time, garbage inbox); 'practice' runs a local solo game. */
@@ -8,29 +17,320 @@ export interface PlayFieldProps {
   meter?: ReactNode;
 }
 
+interface PracticeStats {
+  lines: number;
+  pieces: number;
+  ms: number;
+}
+
+const EFFECT_MS = { clear: 380, lock: 160 };
+
 /**
  * PLAY LANE: own board. Hold (left), board canvas with ghost (centre), next 5 (right). Runs the engine (shared/engine.ts)
  * every animation frame with nowMs = local time - conn.toLocal(round.startAt); takes garbage from
  * store.drainGarbage(); sends board/attack/dead; publishes store.setLocal({pending, elapsedMs, stage, dead}).
- * This placeholder only draws the frame.
+ * Input never waits for the network: a key press steps the engine and redraws in the same event handler.
  */
-export function PlayField({ meter }: PlayFieldProps) {
+export function PlayField({ mode, meter }: PlayFieldProps) {
   const { t } = useI18n();
+  const round = useStore((s) => s.round);
+  const me = useStore((s) => s.me);
+  const muted = useSyncExternalStore(subscribeMuted, isMuted, isMuted);
+  const [runId, setRunId] = useState(0);
+  const [over, setOver] = useState<PracticeStats | null>(null);
+  const [out, setOut] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLCanvasElement>(null);
+  const holdRef = useRef<HTMLCanvasElement>(null);
+  const nextRef = useRef<HTMLCanvasElement>(null);
+
+  // The game restarts when the round (versus) or the run (practice) changes, not on a reconnect or resume.
+  const versusKey = mode === 'versus' && round && me ? `${round.round}:${round.seed}:${round.startAt}` : null;
+  const runKey = mode === 'practice' ? `practice:${runId}` : versusKey;
+
+  useEffect(() => {
+    if (!runKey) return;
+    const root = rootRef.current!;
+    const boardCanvas = boardRef.current!;
+    const holdCanvas = holdRef.current!;
+    const nextCanvas = nextRef.current!;
+    const board = boardCanvas.getContext('2d')!;
+    const hold = holdCanvas.getContext('2d')!;
+    const next = nextCanvas.getContext('2d')!;
+    const handling = loadHandling();
+    const input = new InputHandler(handling);
+    let pal = readPalette();
+    const effects: Effect[] = [];
+
+    // Time base: perf-clock instant of elapsed = 0.
+    let startPerf: number;
+    let seed: number;
+    let tspinBonus = false;
+    let restore: ConstructorParameters<typeof PlayLoop>[0]['restore'];
+    const s0 = store.get();
+    if (mode === 'practice') {
+      const q = Number(new URLSearchParams(location.search).get('seed'));
+      seed = Number.isFinite(q) && q > 0 ? q : (Math.random() * 0xffffffff) >>> 0;
+      startPerf = performance.now();
+    } else {
+      const r = s0.round!;
+      seed = r.seed;
+      tspinBonus = r.settings.tspinBonus;
+      startPerf = performance.now() + (store.conn.toLocal(r.startAt) - Date.now());
+      if (r.resumed && s0.ownBoard) {
+        const ob = s0.ownBoard;
+        const cells = decodeBoard(ob.cells);
+        const pending: GarbageBatch[] = ob.pending > 0 ? [{ lines: ob.pending, hole: 0, from: '' }] : [];
+        if (cells) restore = { cells, pieces: ob.pieces, hold: ob.hold, pending, nowMs: Math.max(0, performance.now() - startPerf) };
+      }
+    }
+
+    let stats: PracticeStats = { lines: 0, pieces: 0, ms: 0 };
+    const loop = new PlayLoop({
+      game: { seed, tspinBonus, softDropFactor: handling.sdf },
+      input,
+      restore,
+      send: mode === 'versus' ? (m) => send(m) : undefined,
+      takeGarbage: mode === 'versus' ? () => store.drainGarbage().map((g) => ({ lines: g.lines, hole: g.hole, from: g.from })) : undefined,
+      onEvents(events, before, after) {
+        const now = performance.now();
+        for (const name of soundsFor(events)) playSound(name);
+        for (const e of events) {
+          if (e.t === 'lock') {
+            const gh = before.active && ghostOf(before);
+            if (gh) {
+              if (e.info.lines > 0) effects.push({ kind: 'clear', at: now, ms: EFFECT_MS.clear, rows: rowsCompletedBy(before.matrix, gh) });
+              else effects.push({ kind: 'lock', at: now, ms: EFFECT_MS.lock, cells: cellsOf(gh) });
+            }
+            if (e.info.garbageIn > 0) effects.push({ kind: 'flash', at: now, ms: 220, strength: 0.18 });
+            if (e.info.lines >= 4 || e.info.perfectClear) effects.push({ kind: 'flash', at: now, ms: 300, strength: 0.25 });
+          }
+        }
+        stats = { lines: after.stats.lines, pieces: after.stats.pieces, ms: after.lastMs };
+      },
+    });
+
+    // The player is not in this round (joined late, or spectating): draw an idle board, take no input.
+    const inRound = mode === 'practice' || (s0.round!.players.includes(s0.me?.id ?? '') && !s0.places[s0.me?.id ?? '']);
+    let cell = 0;
+    let dpr = 1;
+    let lastNextKey = '';
+    let lastPublished = { pending: -1, stage: -1, dead: false, at: 0 };
+    let finished = false;
+    let raf = 0;
+
+    const sizeCanvases = () => {
+      const area = areaRef.current!;
+      const w = area.clientWidth;
+      const h = area.clientHeight;
+      const c = Math.max(8, Math.floor(Math.min(h / DRAWN_ROWS, w / COLS)));
+      if (c === cell && dpr === (window.devicePixelRatio || 1)) return;
+      cell = c;
+      dpr = window.devicePixelRatio || 1;
+      frameRef.current!.style.width = `${cell * COLS}px`;
+      frameRef.current!.style.height = `${cell * DRAWN_ROWS}px`;
+      frameRef.current!.style.setProperty('--cell', `${cell}px`);
+      const setup = (cv: HTMLCanvasElement, ctx: CanvasRenderingContext2D, cw: number, ch: number) => {
+        cv.width = Math.round(cw * dpr);
+        cv.height = Math.round(ch * dpr);
+        cv.style.width = `${cw}px`;
+        cv.style.height = `${ch}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      setup(boardCanvas, board, cell * COLS, cell * DRAWN_ROWS);
+      const mini = Math.max(8, Math.round(cell * 0.7));
+      root.style.setProperty('--mini', `${mini}px`);
+      setup(holdCanvas, hold, mini * 4, mini * 3);
+      setup(nextCanvas, next, mini * 4, mini * 3 * NEXT_COUNT);
+      lastNextKey = '';
+    };
+
+    const draw = (g: GameState) => {
+      const now = performance.now();
+      for (let i = effects.length - 1; i >= 0; i--) if (now - effects[i].at >= effects[i].ms) effects.splice(i, 1);
+      drawBoard(board, g, cell, pal, effects, now, inRound);
+      const key = `${g.hold}${g.holdUsed}${g.queue.slice(0, NEXT_COUNT).join('')}`;
+      if (key !== lastNextKey) {
+        lastNextKey = key;
+        const mini = Math.max(8, Math.round(cell * 0.7));
+        drawSlot(hold, g.hold, mini, 4, 3, pal, g.holdUsed);
+        next.clearRect(0, 0, mini * 4, mini * 3 * NEXT_COUNT);
+        g.queue.slice(0, NEXT_COUNT).forEach((k, i) => {
+          next.save();
+          next.translate(0, i * mini * 3);
+          drawSlot(next, k, mini, 4, 3, pal);
+          next.restore();
+        });
+      }
+    };
+
+    const publish = (elapsed: number, force = false) => {
+      root.dataset.lines = String(loop.state.stats.lines);
+      root.dataset.pieces = String(loop.state.stats.pieces);
+      root.dataset.dead = String(loop.dead);
+      root.dataset.x = String(loop.state.active?.x ?? -1);
+      if (mode !== 'versus') return;
+      const pending = loop.pending;
+      const stage = suddenDeathStage(Math.max(0, elapsed));
+      const now = performance.now();
+      const p = lastPublished;
+      if (force || pending !== p.pending || stage !== p.stage || loop.dead !== p.dead || now - p.at > 250) {
+        lastPublished = { pending, stage, dead: loop.dead, at: now };
+        store.setLocal({ pending, stage, dead: loop.dead, elapsedMs: Math.max(0, Math.round(elapsed)) });
+      }
+    };
+
+    const frozen = () => mode === 'versus' && store.get().roundEnd !== null;
+
+    const step = (renderToo: boolean) => {
+      if (finished) return;
+      const elapsed = performance.now() - startPerf;
+      if (inRound && !frozen()) loop.tick(elapsed);
+      else input.poll(elapsed);
+      if (renderToo && cell > 0) draw(loop.state);
+      publish(elapsed);
+      if (loop.dead && !finished) {
+        finished = true;
+        draw(loop.state);
+        publish(elapsed, true);
+        input.releaseAll();
+        if (mode === 'practice') setOver({ ...stats, ms: Math.round(loop.state.lastMs) });
+        else setOut(true);
+      }
+    };
+
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      step(true);
+    };
+
+    const typing = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      unlockAudio();
+      if (e.code === 'KeyM' && !e.repeat) {
+        setMuted(!isMuted());
+        return;
+      }
+      if (mode === 'practice' && finished && !e.repeat && (e.code === 'KeyR' || e.code === 'Enter')) {
+        e.preventDefault();
+        setOver(null);
+        setRunId((n) => n + 1);
+        return;
+      }
+      const ti = (TARGET_KEYS as readonly string[]).indexOf(e.code);
+      if (mode === 'versus' && ti >= 0 && !e.repeat && inRound) {
+        pickTarget(ti);
+        return;
+      }
+      if (mode === 'versus' && !e.repeat && inRound && (e.code === 'Digit0' || e.code === 'Digit9')) {
+        const m: TargetMode = e.code === 'Digit0' ? 'random' : 'retaliate';
+        if (store.get().round?.settings.allowedTargeting.includes(m)) send({ t: 'target', mode: m });
+        return;
+      }
+      if (!input.handles(e.code)) return;
+      e.preventDefault();
+      if (!inRound || finished) return;
+      input.keyDown(e.code, performance.now());
+      step(true); // apply now, not at the next frame
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      input.keyUp(e.code, performance.now());
+      if (input.handles(e.code)) {
+        e.preventDefault();
+        if (inRound && !finished) step(true);
+      }
+    };
+    const onBlur = () => input.releaseAll();
+
+    const pickTarget = (i: number) => {
+      const s = store.get();
+      if (!s.round || !s.me || !s.round.settings.allowedTargeting.includes('manual')) return;
+      const seated = s.room?.players ?? [];
+      const rank = new Map(seated.map((p) => [p.id, p.seat]));
+      const opponents = s.round.players.filter((id) => id !== s.me!.id).sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0));
+      const target = opponents[i];
+      if (target) send({ t: 'target', mode: 'manual', player: target });
+    };
+
+    // A hidden tab gets no animation frames: keep stepping on a slow timer so locks and boards still go out, and
+    // the loop catches up fully on the first frame after the tab returns.
+    const timer = window.setInterval(() => document.hidden && step(false), 250);
+    const ro = new ResizeObserver(() => {
+      sizeCanvases();
+      draw(loop.state);
+    });
+    ro.observe(areaRef.current!);
+    const onTheme = () => (pal = readPalette());
+    const mo = new MutationObserver(onTheme);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    sizeCanvases();
+    setOut(false);
+    raf = requestAnimationFrame(frame);
+    return () => {
+      finished = true;
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      if (mode === 'versus') store.setLocal({ pending: 0, dead: false });
+    };
+  }, [runKey, mode]);
+
+  const secs = over ? Math.floor(over.ms / 1000) : 0;
   return (
-    <div className="playfield" data-testid="playfield">
+    <div className="playfield" data-testid="playfield" data-mode={mode} ref={rootRef}>
       <aside className="playfield-side playfield-hold">
         <h2 className="label">{t('play.hold')}</h2>
-        <div className="piece-slot" />
+        <canvas ref={holdRef} className="slot-canvas" aria-label={t('play.hold')} />
+        <button type="button" className="play-mute" aria-pressed={muted} onClick={() => setMuted(!muted)}>
+          {muted ? t('play.unmute') : t('play.mute')}
+        </button>
       </aside>
-      <div className="playfield-board">
-        {meter}
-        <canvas className="board-canvas" width={10} height={20} aria-label="board" />
+      <div className="playfield-board" ref={areaRef}>
+        <div className="board-frame" ref={frameRef}>
+          <div className="board-meter">{meter}</div>
+          <canvas ref={boardRef} className="board-canvas" data-testid="board-canvas" aria-label={t('play.board')} />
+          {out && mode === 'versus' && <div className="play-out">{t('play.out')}</div>}
+          {over && (
+            <div className="play-over" role="dialog" aria-label={t('play.over')} data-testid="practice-over">
+              <h2>{t('play.over')}</h2>
+              <dl>
+                <dt>{t('play.lines')}</dt>
+                <dd>{over.lines}</dd>
+                <dt>{t('play.pieces')}</dt>
+                <dd>{over.pieces}</dd>
+                <dt>{t('play.time')}</dt>
+                <dd>{`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`}</dd>
+              </dl>
+              <div className="play-over-actions">
+                <button type="button" autoFocus onClick={() => (setOver(null), setRunId((n) => n + 1))}>
+                  {t('play.restart')}
+                </button>
+                <button type="button" onClick={() => navigate({ name: 'home' })}>
+                  {t('play.home')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       <aside className="playfield-side playfield-next">
         <h2 className="label">{t('play.next')}</h2>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div className="piece-slot" key={i} />
-        ))}
+        <canvas ref={nextRef} className="slot-canvas" aria-label={t('play.next')} />
       </aside>
     </div>
   );
