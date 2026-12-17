@@ -79,6 +79,8 @@ export class Connection {
   private pingN = 0;
   private pings = new Map<number, number>();
   private readonly clock: Clock;
+  /** A welcome came in on this Connection: its reliable channel has history (false right after a page reload). */
+  private welcomed = false;
   private readonly url: string;
   private readonly connectFn: (url: string) => Transport;
   private readonly storage: ConnectionOptions['storage'];
@@ -200,7 +202,7 @@ export class Connection {
     if (!t || !this.intent) return;
     let m: ClientMsgOf<'create'> | ClientMsgOf<'join'>;
     if (this.session && this.intent.t === 'join' && this.session.code === this.intent.code) {
-      m = { t: 'join', code: this.session.code, name: this.session.name, v: PROTOCOL_VERSION, token: this.session.token, ack: this.channel.receivedSeq };
+      m = { t: 'join', code: this.session.code, name: this.session.name, v: PROTOCOL_VERSION, token: this.session.token, ack: this.channel.receivedSeq, fresh: this.welcomed ? undefined : true };
     } else if (this.intent.t === 'create') {
       m = { t: 'create', name: this.intent.name, v: PROTOCOL_VERSION };
     } else {
@@ -227,6 +229,7 @@ export class Connection {
         } catch {
           /* blocked storage: resume works until reload */
         }
+        this.welcomed = true;
         this.attempt = 0;
         this.clock.clearTimeout(this.graceTimer);
         this.setState({ status: 'connected', rttMs: this.state.rttMs, deadline: null });

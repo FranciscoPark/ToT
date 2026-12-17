@@ -75,7 +75,8 @@ class SessionImpl implements Session {
   roomCode: string | null = null;
   transport: Transport | null = null;
   welcomed = false;
-  readonly channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
+  /** Replaced when a client comes back with no memory of the stream (page reload): `join.fresh`. */
+  channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
   readonly id: string;
   readonly token: string;
   private readonly hub: Hub;
@@ -231,6 +232,8 @@ export class Hub {
         this.clock.setTimeout(() => old.close(), REPLACED_CLOSE_MS);
       }
       s.channel.detach();
+      // A reloaded page has an empty channel: restart both directions (the resume snapshot carries the state).
+      if (msg.fresh) s.channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
       s.transport = t;
       link.session = s;
       // Prune what the client already has; welcome() re-attaches and replays the rest.

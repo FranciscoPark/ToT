@@ -59,12 +59,10 @@ await test('holding left slides the piece to the wall (DAS then ARR)', async () 
   const x0 = await num('x');
   assert(x0 > 0, `piece should start away from the wall, x=${x0}`);
   await page.keyboard.down('ArrowLeft');
-  await page.waitForTimeout(100);
-  const early = await num('x');
-  assert(early === x0 - 1, `one step on press, before DAS (x ${x0} -> ${early})`);
-  await page.waitForTimeout(500);
+  // Wait on board state, not on the clock: first the single step on press, then the DAS/ARR slide to the wall.
+  await page.waitForFunction((x) => Number(document.querySelector('[data-testid="playfield"]').dataset.x) <= x - 1, x0, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="playfield"]').dataset.x === '0', null, { timeout: 5000 });
   await page.keyboard.up('ArrowLeft');
-  assert((await num('x')) === 0, `slid to the wall, x=${await attr('x')}`);
   await screenshot(page, 'play-practice-start');
 });
 

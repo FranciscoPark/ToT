@@ -90,7 +90,7 @@ export type ClientMsg =
   | { t: 'create'; name: string; v: number }
   /** Join by code. With `token` (from an earlier welcome) the server resumes that player instead. */
   /** `ack`: with a token, the highest reliable sequence number this client received (reliable.ts). */
-  | { t: 'join'; code: RoomCode; name: string; v: number; token?: string; ack?: number; spectate?: boolean }
+  | { t: 'join'; code: RoomCode; name: string; v: number; token?: string; ack?: number; spectate?: boolean; fresh?: boolean }
   | { t: 'leave' }
   | { t: 'ready'; ready: boolean }
   /** Host only: partial settings. */
