@@ -1,0 +1,39 @@
+import { createRoot } from 'react-dom/client';
+import { ConnectionBanner } from '../../app/ConnectionBanner.tsx';
+import { GameScreen } from '../../screens/GameScreen.tsx';
+import { setLang, type Lang } from '../../i18n/index.ts';
+import { store } from '../../store/store.ts';
+import { applyTheme, setTheme, type ThemeId } from '../../theme/theme.ts';
+import '../../theme/tokens.css';
+import '../../app/app.css';
+import { applyScenario, emitTo, scenario, type ScenarioOptions } from './fixtures.ts';
+import type { ServerMsg } from '../../../shared/index.ts';
+
+/*
+ * Preview page for the HUD browser tests (e2e/hud-*.e2e.mjs): the real GameScreen over the real store, fed fake
+ * states from fixtures.ts. Served by Vite's dev server from the e2e file only; it is not part of the app build.
+ */
+applyTheme();
+Object.assign(window, {
+  __hud: {
+    apply: (o: ScenarioOptions) => applyScenario(store, scenario(o)),
+    emit: (m: ServerMsg) => emitTo(store, m),
+    local: (p: Parameters<typeof store.setLocal>[0]) => store.setLocal(p),
+    lang: (l: Lang) => setLang(l),
+    theme: (t: ThemeId) => setTheme(t),
+    send: (() => {
+      const sent: unknown[] = [];
+      const orig = store.conn.send.bind(store.conn);
+      store.conn.send = ((m: unknown) => (sent.push(m), undefined)) as typeof store.conn.send;
+      void orig;
+      return sent;
+    })(),
+  },
+});
+
+createRoot(document.getElementById('root')!).render(
+  <>
+    <ConnectionBanner />
+    <GameScreen />
+  </>,
+);
