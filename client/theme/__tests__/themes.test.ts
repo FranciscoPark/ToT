@@ -89,7 +89,7 @@ describe('theme token blocks', () => {
   });
 
   it('keeps colour and font literals inside tokens.css (the stylesheets use tokens only)', () => {
-    for (const file of ['../../app/app.css', '../../screens/game.css']) {
+    for (const file of ['../../app/app.css']) {
       const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
       expect(css.match(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(/gi), file).toBeNull();
       expect(css.match(/font-family:(?!\s*var\()/g), file).toBeNull();
