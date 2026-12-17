@@ -65,7 +65,7 @@ export function computeAttack(a: AttackInput): AttackResult {
 }
 
 /**
- * Scale a line count by a handicap multiplier, carrying the fraction to the next call so 50% of 1+1 is 0+1,
+ * Scale a line count by a handicap multiplier, carrying the fraction to the next call so 50% of 1+1 is 0+1 and 75% of 1+1+1+1 is 0+1+1+1,
  * not 0+0. The server keeps one carry per player and direction.
  */
 export function scaleWithCarry(lines: number, multiplier: number, carry: number): { lines: number; carry: number } {

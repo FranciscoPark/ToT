@@ -40,9 +40,9 @@ await test('lobby: create, join, spectator, wins 1, handicap, ready', async () =
   await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 2);
   await host.waitForFunction(() => document.querySelector('[data-testid="spectators"]')?.textContent?.includes('Sora'));
   await host.click('[data-testid="wins-1"]');
-  await host.locator('[data-testid="seat"][data-name="Jun"] [data-testid="handicap-send"]').click();
+  await host.locator('[data-testid="seat"][data-name="Jun"] [data-testid="handicap-send"]').selectOption('0.75');
   await guest.waitForFunction(() => document.querySelector('[data-testid="wins-1"]')?.getAttribute('aria-checked') === 'true');
-  await host.waitForFunction(() => document.querySelector('[data-testid="seat"][data-name="Jun"] [data-testid="handicap-send"]')?.getAttribute('aria-pressed') === 'true');
+  await host.waitForFunction(() => document.querySelector('[data-testid="seat"][data-name="Jun"] [data-testid="handicap-send"]')?.value === '0.75');
   await host.click('[data-testid="ready"]');
   await guest.click('[data-testid="ready"]');
   await host.waitForFunction(() => !document.querySelector('[data-testid="start"]').disabled);

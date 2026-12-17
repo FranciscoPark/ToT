@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, NO_HANDICAP, type PlayerView, type RoomView } from '../../../shared/index.ts';
-import { canStart, checkCode, checkName, errorField, missingReady, normalizeCode, seatSlots, toggleTargeting } from '../forms.ts';
+import { canStart, handicapLabel, matchMinutes, checkCode, checkName, errorField, missingReady, normalizeCode, seatSlots, toggleTargeting } from '../forms.ts';
 
 const player = (id: string, seat: number, ready: boolean): PlayerView => ({
   id,
@@ -79,6 +79,27 @@ describe('start gating', () => {
     expect(canStart(room(two), 'b')).toBe(false);
     expect(canStart(room(two, 'playing'), 'a')).toBe(false);
     expect(canStart(room(two), undefined)).toBe(false);
+  });
+});
+
+describe('match length guide', () => {
+  it('grows with the win count and is a plain range', () => {
+    let prev = 0;
+    for (const w of [1, 2, 3, 4, 5]) {
+      const [lo, hi] = matchMinutes(w);
+      expect(lo).toBeGreaterThan(0);
+      expect(hi).toBeGreaterThan(lo);
+      expect(lo).toBeGreaterThanOrEqual(prev);
+      prev = lo;
+    }
+  });
+  it('3 wins: about 9 to 14 minutes (docs/BALANCE.md 7.3)', () => expect(matchMinutes(3)).toEqual([9, 14]));
+  it('out-of-range counts are clamped', () => {
+    expect(matchMinutes(0)).toEqual(matchMinutes(1));
+    expect(matchMinutes(9)).toEqual(matchMinutes(5));
+  });
+  it('handicap steps print as percentages', () => {
+    expect([1, 0.75, 0.5].map(handicapLabel)).toEqual(['100%', '75%', '50%']);
   });
 });
 

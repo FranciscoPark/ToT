@@ -18,10 +18,14 @@ export type RoomPhase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'matchE
 export type TargetMode = 'random' | 'retaliate' | 'manual';
 export const TARGET_MODES: readonly TargetMode[] = ['random', 'retaliate', 'manual'];
 
-/** Per-player handicap: multipliers on garbage this player sends / receives. 1 = none, 0.5 = halved. */
+/** One handicap step: 1 = none, 0.75 = a quarter less, 0.5 = halved (docs/BALANCE.md 7.1: 50% alone overshoots). */
+export type HandicapStep = 1 | 0.75 | 0.5;
+export const HANDICAP_STEPS: readonly HandicapStep[] = [1, 0.75, 0.5];
+
+/** Per-player handicap: multipliers on garbage this player sends / receives. */
 export interface Handicap {
-  send: 1 | 0.5;
-  receive: 1 | 0.5;
+  send: HandicapStep;
+  receive: HandicapStep;
 }
 export const NO_HANDICAP: Handicap = { send: 1, receive: 1 };
 

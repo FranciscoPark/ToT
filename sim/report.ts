@@ -24,6 +24,8 @@ export interface RunOptions {
   targeting?: 'random' | 'retaliate' | 'manual' | 'mixed';
   /** Chance per player of each handicap half (send / receive); 0 = none. */
   handicapRate?: number;
+  /** Step used by the random handicaps: 0.5 (default) or 0.75 (docs/BALANCE.md 4.5, 7.1). */
+  handicapStep?: 0.5 | 0.75;
   winsToMatch?: number;
   faults?: FaultPlan;
   server?: 'real' | 'mock';
@@ -54,7 +56,7 @@ function parseLineup(spec: string): PlayerSpec[] {
   });
 }
 
-export function lineup(seed: number, o: Pick<RunOptions, 'players' | 'skills' | 'handicapRate' | 'winsToMatch' | 'faults' | 'server' | 'lineup' | 'targeting'>): MatchConfig {
+export function lineup(seed: number, o: Pick<RunOptions, 'players' | 'skills' | 'handicapRate' | 'handicapStep' | 'winsToMatch' | 'faults' | 'server' | 'lineup' | 'targeting'>): MatchConfig {
   const rnd = makeRng(seed * 2654435761 + 17);
   if (o.lineup) return { seed, players: parseLineup(o.lineup), settings: { winsToMatch: o.winsToMatch ?? 3 }, faults: o.faults, server: o.server };
   let n = o.players;
@@ -64,9 +66,10 @@ export function lineup(seed: number, o: Pick<RunOptions, 'players' | 'skills' | 
   }
   const pool: Skill[] = ['low', 'mid', 'high'].map((k) => SKILLS[k]);
   const rate = o.handicapRate ?? 0.25;
+  const step = o.handicapStep ?? 0.5;
   const players = Array.from({ length: n }, (_, i) => {
     const skill = o.skills?.length ? parseSkill(o.skills[i % o.skills.length]) : pool[Math.floor(rnd() * pool.length)];
-    const handicap: Handicap = { send: rnd() < rate ? 0.5 : 1, receive: rnd() < rate ? 0.5 : 1 };
+    const handicap: Handicap = { send: rnd() < rate ? step : 1, receive: rnd() < rate ? step : 1 };
     const target: Targets | undefined = o.targeting === 'mixed' ? (['random', 'retaliate', 'manual'] as const)[Math.floor(rnd() * 3)] : o.targeting;
     return { name: `P${i + 1}`, skill, handicap, target };
   });
@@ -213,7 +216,13 @@ export function summarize(matches: MatchResult[]): Summary {
       roundWins: m.rounds.filter((r) => r.winner === p.name).length,
     })),
   );
-  const handKey = (s: Seat) => (s.p.halfSend && s.p.halfReceive ? 'send½ + receive½' : s.p.halfSend ? 'send½' : s.p.halfReceive ? 'receive½' : 'none');
+  // 1 = none, 0.75 = "75%", 0.5 = "½" (older result files without sendMult fall back to the half flags).
+  const stepLabel = (m: number | undefined, half: boolean) => (m === 0.75 ? '75%' : m === 0.5 || (m === undefined && half) ? '½' : '');
+  const handKey = (s: Seat) => {
+    const a = stepLabel(s.p.sendMult, s.p.halfSend);
+    const b = stepLabel(s.p.recvMult, s.p.halfReceive);
+    return a && b ? `send${a} + receive${b}` : a ? `send${a}` : b ? `receive${b}` : 'none';
+  };
   const sent = seats.reduce((a, s) => a + s.p.sent, 0);
   const ms = seats.reduce((a, s) => a + s.p.survivedMs, 0);
   const sd = (rs: typeof rounds) => (rs.length ? rs.filter((x) => x.r.lengthMs >= SUDDEN_DEATH_START_MS).length / rs.length : 0);
@@ -240,7 +249,7 @@ export function summarize(matches: MatchResult[]): Summary {
     suddenDeathShare: sd(rounds),
     attackPerMin: ms ? sent / (ms / 60_000) : 0,
     bySkill: groupBy(seats, (s) => s.p.skill, ['low', 'mid', 'high']),
-    byHandicap: groupBy(seats, handKey, ['none', 'send½', 'receive½', 'send½ + receive½']),
+    byHandicap: groupBy(seats, handKey, ['none', 'send75%', 'receive75%', 'send75% + receive75%', 'send½', 'receive½', 'send½ + receive½']),
     garbage: (() => {
       const received = seats.reduce((a, s) => a + s.p.garbageReceived, 0);
       const cancelled = seats.reduce((a, s) => a + s.p.cancelled, 0);

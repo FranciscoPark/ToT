@@ -119,6 +119,23 @@ await test('host settings reach everyone; guests cannot edit them', async () => 
   assert(await host.locator('[data-testid="target-random"]').isDisabled(), 'last mode locked');
 });
 
+await test('handicap: three steps per direction, the guest sees them, and the match-length guide follows the wins', async () => {
+  const send = host.locator('[data-testid="seat"][data-name="Jun"] [data-testid="handicap-send"]');
+  const recv = host.locator('[data-testid="seat"][data-name="Jun"] [data-testid="handicap-receive"]');
+  assert((await send.locator('option').allTextContents()).length === 3, 'three steps');
+  await send.selectOption('0.5');
+  await recv.selectOption('0.75');
+  await guest.waitForFunction(() => /50%/.test(document.querySelector('[data-testid="seat"][data-name="Jun"]')?.textContent ?? '') && /75%/.test(document.querySelector('[data-testid="seat"][data-name="Jun"]')?.textContent ?? ''));
+  assert((await guest.locator('[data-testid="handicap-send"]').count()) === 0, 'a guest has no handicap controls');
+  await recv.selectOption('1');
+  await send.selectOption('1');
+  // match length guide
+  await host.click('[data-testid="wins-3"]');
+  await host.waitForFunction(() => /9~14|9-14/.test(document.querySelector('[data-testid="match-length"]')?.textContent ?? ''));
+  await host.click('[data-testid="wins-5"]');
+  await host.waitForFunction(() => /16~26|16-26/.test(document.querySelector('[data-testid="match-length"]')?.textContent ?? ''));
+});
+
 await test('host leaves: the host badge moves to the next player', async () => {
   await host.click('[data-testid="leave"]');
   await host.waitForSelector('[data-testid="home"]');
