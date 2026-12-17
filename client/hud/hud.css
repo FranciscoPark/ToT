@@ -20,7 +20,7 @@
 .mode-btn:hover { color: var(--text); }
 .mode-btn:active { background: var(--surface-2); }
 .mode-btn:focus-visible, .opp:focus-visible { outline: var(--target-width) solid var(--focus); outline-offset: var(--edge); }
-.conn-badge { display: inline-flex; align-items: center; gap: var(--space-2xs); font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
+.conn-badge { display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .conn-dot { width: 0.55rem; height: 0.55rem; border-radius: var(--radius-pill); background: var(--muted); }
 .conn-badge[data-quality='good'] .conn-dot { background: var(--ok); }
 .conn-badge[data-quality='fair'] .conn-dot, .conn-badge[data-kind='reconnecting'] .conn-dot, .conn-badge[data-kind='connecting'] .conn-dot { background: var(--accent-hi); }
