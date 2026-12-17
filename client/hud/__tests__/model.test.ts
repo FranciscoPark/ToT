@@ -161,6 +161,14 @@ describe('overlays', () => {
     const o = overlayOf(s, NOW, ident);
     expect(o).toMatchObject({ kind: 'match', winner: '민준' });
   });
+  it('match result ranks by wins, then average placement, then lines sent (no shared rank 2)', () => {
+    let s = stateOf({ players: 4, phase: 'roundEnd' });
+    s = reduce(s, { t: 'matchEnd', winner: 'p2', wins: { p1: 0, p2: 3, p3: 0, p4: 0 } }, NOW);
+    const history = { rounds: 3, sent: { p1: 1, p2: 9, p3: 4, p4: 4 }, places: { p1: [4, 4, 4], p2: [1, 1, 1], p3: [2, 3, 2], p4: [3, 2, 3] } };
+    const o = overlayOf(s, NOW, ident, history);
+    if (o.kind !== 'match') throw new Error('not match');
+    expect(o.rows.map((r) => [r.id, r.place])).toEqual([['p2', 1], ['p3', 2], ['p4', 3], ['p1', 4]]);
+  });
   it('detects my elimination from the server place or my own top-out', () => {
     expect(iAmOut(stateOf({ players: 3, out: { p1: 3 } }))).toBe(true);
     expect(iAmOut(stateOf({ players: 3 }))).toBe(false);

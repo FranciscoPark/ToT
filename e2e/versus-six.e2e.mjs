@@ -42,6 +42,10 @@ await test('five players top out one after another; the idle sixth wins; ranks a
   assert(rows.length === 6, `${rows.length} rows`);
   assert(rows[0] === winner.name, `winner first: ${rows}`);
   assert(new Set(rows).size === 6, 'six different names');
+  // Ranks are 1..6 (five players with no wins were once all shown as 2): order by wins, then placements, then lines sent.
+  const ranks = await host.page.locator('[data-testid="result-row"] td:first-child').allInnerTexts();
+  assert(ranks.join() === '1,2,3,4,5,6', `ranks ${ranks}`);
+  assert(rows.slice(1).join() === players.slice(0, 5).reverse().map((p) => p.name).join(), `last to die ranks lower: ${rows}`);
   assert((await host.page.locator('[data-testid="winner"]').innerText()).includes(winner.name), 'winner banner');
   await screenshot(host.page, 'versus-six-results');
 });

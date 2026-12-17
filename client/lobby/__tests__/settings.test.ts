@@ -3,7 +3,7 @@ import { DEFAULT_HANDLING, loadHandling, saveHandling } from '../../settings/han
 import { clampSound, DEFAULT_SOUND, effectiveVolume, loadSound, saveSound } from '../../settings/sound.ts';
 import { bindKey, clampHandling, isReservedKey, keyLabel, MAX_KEYS_PER_ACTION, RANGES, resetHandling, resetKeys, setNumber, unbindKey } from '../handlingForm.ts';
 import { loadName, saveName } from '../prefs.ts';
-import { addRound } from '../tally.ts';
+import { addRound, type Tally } from '../tally.ts';
 
 function memoryStorage(): Storage {
   const m = new Map<string, string>();
@@ -141,9 +141,9 @@ describe('key binding', () => {
 
 describe('match tally', () => {
   it('sums lines sent over rounds', () => {
-    let t = { sent: {}, rounds: 0 };
+    let t: Tally = { sent: {}, places: {}, rounds: 0 };
     t = addRound(t, [{ player: 'a', place: 1, sent: 5, survivedMs: 1 }, { player: 'b', place: 2, sent: 2, survivedMs: 1 }]);
     t = addRound(t, [{ player: 'a', place: 2, sent: 1, survivedMs: 1 }, { player: 'b', place: 1, sent: 7, survivedMs: 1 }]);
-    expect(t).toEqual({ sent: { a: 6, b: 9 }, rounds: 2 });
+    expect(t).toEqual({ sent: { a: 6, b: 9 }, places: { a: [1, 2], b: [2, 1] }, rounds: 2 });
   });
 });

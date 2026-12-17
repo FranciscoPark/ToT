@@ -1,5 +1,6 @@
 import { useI18n, type T } from '../i18n/index.ts';
 import { store, useStore } from '../store/store.ts';
+import { getTally } from '../lobby/tally.ts';
 import { overlayOf, type OverlayVM, type RankRow } from './model.ts';
 import { useNow } from './useNow.ts';
 import './hud.css';
@@ -83,7 +84,7 @@ export function RoundOverlay() {
   // first moments of a round ("go"). A round in full swing does not re-render this at all.
   const justStarted = phase === 'playing' && !!round && Date.now() - store.conn.toLocal(round.startAt) < 1500;
   const now = useNow(phase === 'countdown' || phase === 'roundEnd' || justStarted, 100);
-  const o = overlayOf({ room, round, me, roundEnd, matchEnd }, now, (ms) => store.conn.toLocal(ms));
+  const o = overlayOf({ room, round, me, roundEnd, matchEnd }, now, (ms) => store.conn.toLocal(ms), getTally());
   return (
     <OverlayView o={o} t={t} />
   );
