@@ -1,0 +1,381 @@
+import { describe, expect, it } from 'vitest';
+import {
+  COUNTDOWN_MS,
+  MAX_PLAYERS,
+  RECONNECT_GRACE_MS,
+  ROUND_RESULT_MS,
+} from '../../shared/index.ts';
+import { EMPTY_ROOM_MS, MATCH_END_MS, ROUND_SETTLE_MS } from '../rooms/room.ts';
+import { Bot, type BotOptions, seeded, server } from './rooms-harness.ts';
+
+/*
+ * The room state machine end to end: Hub + room service on a fake clock, players are the real client Connection
+ * driven by scripts (rooms-harness.ts). Stability tests with faults live in rooms-stability.test.ts.
+ */
+
+type Srv = ReturnType<typeof server>;
+
+/** Host creates, the others join; nobody auto-readies unless asked. */
+function room(srv: Srv, n: number, opts: BotOptions = {}) {
+  const rnd = seeded(99);
+  const bots: Bot[] = [];
+  const host = new Bot(srv.hub, srv.clock, 'P0', { random: rnd, autoReady: false, ...opts });
+  host.conn.create('P0');
+  srv.clock.advance(50);
+  const code = host.room!.code;
+  bots.push(host);
+  for (let i = 1; i < n; i++) {
+    const b = new Bot(srv.hub, srv.clock, `P${i}`, { random: rnd, autoReady: false, ...opts });
+    b.conn.join(code, `P${i}`);
+    srv.clock.advance(20);
+    bots.push(b);
+  }
+  srv.clock.advance(100);
+  return { bots, host, code, r: srv.registry.room(code)! };
+}
+
+function readyAll(srv: Srv, bots: Bot[]) {
+  for (const b of bots) b.send({ t: 'ready', ready: true });
+  srv.clock.advance(100);
+}
+
+describe('rooms: lobby', () => {
+  it('create gives a 4-character code without 0 O 1 I L; join by code; names unique (case-insensitive)', () => {
+    const srv = server();
+    const { bots, code } = room(srv, 2);
+    expect(code).toMatch(/^[A-HJKMNP-Z2-9]{4}$/);
+    expect(bots[1].room!.players.map((p) => p.name)).toEqual(['P0', 'P1']);
+    const dup = new Bot(srv.hub, srv.clock, 'p1');
+    dup.conn.join(code, 'p1');
+    srv.clock.advance(50);
+    expect(dup.of('error').map((e) => e.code)).toEqual(['nameTaken']);
+    const nf = new Bot(srv.hub, srv.clock, 'X');
+    nf.conn.join('ZZZZ', 'X');
+    srv.clock.advance(50);
+    expect(nf.of('error').map((e) => e.code)).toEqual(['roomNotFound']);
+  });
+
+  it('7th joiner is a spectator; spectate on/off in the lobby moves between seat and spectators', () => {
+    const srv = server();
+    const { bots, code } = room(srv, MAX_PLAYERS);
+    const seventh = new Bot(srv.hub, srv.clock, 'S');
+    seventh.conn.join(code, 'S');
+    srv.clock.advance(50);
+    expect(seventh.of('welcome')[0].spectator).toBe(true);
+    expect(seventh.room!.spectators.map((s) => s.name)).toEqual(['S']);
+    seventh.send({ t: 'spectate', on: false });
+    srv.clock.advance(50);
+    expect(seventh.of('error').map((e) => e.code)).toEqual(['roomFull']);
+    bots[2].send({ t: 'spectate', on: true });
+    srv.clock.advance(50);
+    seventh.send({ t: 'spectate', on: false });
+    srv.clock.advance(50);
+    const v = seventh.room!;
+    expect(v.players.find((p) => p.name === 'S')!.seat).toBe(2);
+    expect(v.spectators.map((s) => s.name)).toEqual(['P2']);
+  });
+
+  it('host-only settings and handicap; start needs two ready players', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 3);
+    bots[1].send({ t: 'settings', settings: { winsToMatch: 1 } });
+    srv.clock.advance(50);
+    expect(bots[1].of('error').map((e) => e.code)).toEqual(['notHost']);
+    host.send({ t: 'settings', settings: { winsToMatch: 5, allowedTargeting: ['manual'], tspinBonus: true } });
+    host.send({ t: 'handicap', player: bots[2].id, handicap: { send: 0.5, receive: 1 } });
+    srv.clock.advance(50);
+    const v = bots[2].room!;
+    expect(v.settings).toEqual({ winsToMatch: 5, allowedTargeting: ['manual'], tspinBonus: true });
+    expect(v.players[2].handicap).toEqual({ send: 0.5, receive: 1 });
+    expect(v.players.every((p) => p.targetMode === 'manual')).toBe(true);
+    host.send({ t: 'ready', ready: true });
+    host.send({ t: 'start' });
+    srv.clock.advance(50);
+    expect(host.of('error').map((e) => e.code)).toEqual(['notEnoughPlayers']);
+  });
+});
+
+describe('rooms: rounds', () => {
+  it('start -> countdown 3 s with a shared seed and startAt -> playing; unready players watch', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 3);
+    bots[0].send({ t: 'ready', ready: true });
+    bots[1].send({ t: 'ready', ready: true });
+    srv.clock.advance(50);
+    const t0 = srv.clock.now();
+    host.send({ t: 'start' });
+    srv.clock.advance(20);
+    const starts = bots.map((b) => b.of('start')[0]);
+    expect(new Set(starts.map((s) => s.seed)).size).toBe(1);
+    expect(starts[0].players).toEqual([bots[0].id, bots[1].id]);
+    expect(starts[0].startAt).toBeGreaterThanOrEqual(t0 + COUNTDOWN_MS);
+    expect(starts[0].startAt).toBeLessThanOrEqual(t0 + COUNTDOWN_MS + 20);
+    expect(bots[2].room!.phase).toBe('countdown');
+    expect(bots[2].room!.phaseEndsAt).toBe(starts[0].startAt);
+    srv.clock.advance(COUNTDOWN_MS);
+    expect(bots[2].room!.phase).toBe('playing');
+  });
+
+  it('attack routing: two alive always hit each other; garbage has one hole column; handicaps multiply with carry', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    host.send({ t: 'handicap', player: bots[0].id, handicap: { send: 0.5, receive: 1 } });
+    host.send({ t: 'handicap', player: bots[1].id, handicap: { send: 1, receive: 0.5 } });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 100);
+    const targets = bots[1].of('targets').at(-1)!.targets;
+    expect(targets).toEqual({ [bots[0].id]: bots[1].id, [bots[1].id]: bots[0].id });
+    // P0 sends 4: x0.5 (send) -> 2, x0.5 (receive) -> 1. Then 1: 0.5 -> carry 0.5... see scaleWithCarry.
+    bots[0].send({ t: 'attack', lines: 4, seq: 1 });
+    bots[0].send({ t: 'attack', lines: 1, seq: 2 });
+    bots[0].send({ t: 'attack', lines: 1, seq: 3 });
+    bots[1].send({ t: 'attack', lines: 3, seq: 1 });
+    srv.clock.advance(100);
+    const g1 = bots[1].of('garbage');
+    // 4 -> 2 -> 1; 1 -> 0 (carry .5) ; 1 -> 1 (carry 0) -> .5 + receive carry 0 -> 0 (carry .5)... total check below
+    const sent0 = [4, 1, 1];
+    let sc = 0;
+    let rc = 0;
+    let expected = 0;
+    for (const l of sent0) {
+      const a = l * 0.5 + sc;
+      const ao = Math.floor(a + 1e-9);
+      sc = a - ao;
+      const b = ao * 0.5 + rc;
+      const bo = Math.floor(b + 1e-9);
+      rc = b - bo;
+      expected += bo;
+    }
+    expect(g1.reduce((n, g) => n + g.lines, 0)).toBe(expected);
+    for (const g of g1) {
+      expect(g.from).toBe(bots[0].id);
+      expect(g.hole).toBeGreaterThanOrEqual(0);
+      expect(g.hole).toBeLessThan(10);
+    }
+    expect(bots[0].of('garbage')).toMatchObject([{ lines: 3, from: bots[1].id }]);
+  });
+
+  it('targeting with three or more alive: manual, retaliate, and fallback to random when the target is out', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 4, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 100);
+    const [a, b, c, d] = bots;
+    a.send({ t: 'target', mode: 'manual', player: c.id });
+    b.send({ t: 'target', mode: 'retaliate' });
+    srv.clock.advance(50);
+    let t = d.of('targets').at(-1)!.targets;
+    expect(t[a.id]).toBe(c.id);
+    // b retaliates against whoever hit it last.
+    d.send({ t: 'target', mode: 'manual', player: b.id });
+    srv.clock.advance(50);
+    d.send({ t: 'attack', lines: 2, seq: 1 });
+    srv.clock.advance(50);
+    t = d.of('targets').at(-1)!.targets;
+    expect(t[b.id]).toBe(d.id);
+    a.send({ t: 'attack', lines: 2, seq: 1 });
+    srv.clock.advance(50);
+    expect(c.of('garbage').map((g) => g.from)).toEqual([a.id]);
+    // c tops out: a's manual target falls back to someone alive.
+    c.send({ t: 'dead', at: 1000 });
+    srv.clock.advance(50);
+    t = d.of('targets').at(-1)!.targets;
+    expect(t[c.id]).toBeNull();
+    expect([b.id, d.id]).toContain(t[a.id]);
+    expect(d.of('dead')).toMatchObject([{ player: c.id, place: 4 }]);
+    // Random mode pre-rolls a target among the alive others.
+    expect(t[b.id]).toBe(d.id);
+  });
+
+  it('elimination, ranking, round winner, 5 s result, next round; match to N wins; then rematch', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 3, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9, rematch: false });
+    host.send({ t: 'settings', settings: { winsToMatch: 2 } });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    const [a, b, c] = bots;
+    for (let round = 1; round <= 2; round++) {
+      srv.clock.advance(COUNTDOWN_MS + 500);
+      b.send({ t: 'dead', at: 400 });
+      srv.clock.advance(100);
+      c.send({ t: 'dead', at: 500 });
+      srv.clock.advance(ROUND_SETTLE_MS + 100);
+      const re = a.of('roundEnd').at(-1)!;
+      expect(re.round).toBe(round);
+      expect(re.winner).toBe(a.id);
+      expect(re.standings.map((s) => [s.player, s.place])).toEqual([
+        [a.id, 1],
+        [c.id, 2],
+        [b.id, 3],
+      ]);
+      expect(re.wins[a.id]).toBe(round);
+      expect(re.matchOver).toBe(round === 2);
+      expect(a.room!.phase).toBe('roundEnd');
+      srv.clock.advance(ROUND_RESULT_MS);
+    }
+    expect(a.of('matchEnd')).toMatchObject([{ winner: a.id, wins: { [a.id]: 2, [b.id]: 0, [c.id]: 0 } }]);
+    expect(a.room!.phase).toBe('matchEnd');
+    // Everyone seated asks for a rematch: a new match starts at once, wins reset.
+    for (const x of bots) x.send({ t: 'rematch' });
+    srv.clock.advance(100);
+    expect(a.room!.phase).toBe('countdown');
+    expect(a.room!.players.every((p) => p.wins === 0)).toBe(true);
+    expect(a.of('start').length).toBe(3);
+  });
+
+  it('matchEnd goes back to the lobby after MATCH_END_MS; a simultaneous top-out is a draw (no winner)', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9, rematch: false });
+    host.send({ t: 'settings', settings: { winsToMatch: 1 } });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 500);
+    bots[0].send({ t: 'dead', at: 500 });
+    bots[1].send({ t: 'dead', at: 501 });
+    srv.clock.advance(ROUND_SETTLE_MS + 100);
+    const re = bots[0].of('roundEnd')[0];
+    expect(re.winner).toBeNull();
+    expect(re.standings.every((s) => s.place === 2)).toBe(true);
+    expect(re.matchOver).toBe(false);
+    srv.clock.advance(ROUND_RESULT_MS + COUNTDOWN_MS + 500);
+    bots[1].send({ t: 'dead', at: 500 });
+    srv.clock.advance(ROUND_SETTLE_MS + ROUND_RESULT_MS + 100);
+    expect(bots[0].of('matchEnd')[0].winner).toBe(bots[0].id);
+    srv.clock.advance(MATCH_END_MS);
+    expect(bots[0].room!.phase).toBe('lobby');
+  });
+
+  it('mid-game joiner sits waiting and plays from the next round', () => {
+    const srv = server();
+    const { bots, host, code } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 100);
+    const late = new Bot(srv.hub, srv.clock, 'Late', { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    late.conn.join(code, 'Late');
+    srv.clock.advance(50);
+    expect(late.of('welcome')[0].spectator).toBe(false);
+    expect(late.me).toMatchObject({ waiting: true, alive: false });
+    bots[1].send({ t: 'dead', at: 100 });
+    srv.clock.advance(ROUND_SETTLE_MS + ROUND_RESULT_MS + 100);
+    expect(late.of('start').at(-1)!.players).toContain(late.id);
+    expect(late.me).toMatchObject({ waiting: false, alive: true });
+  });
+});
+
+describe('rooms: connections', () => {
+  it('reconnect inside 10 s: same seat, resume snapshot with every board, game goes on', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 3, { dieAfterMs: [1e9, 1e9], attackEveryMs: 300 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 2000);
+    const b = bots[1];
+    b.goOffline();
+    srv.clock.advance(RECONNECT_GRACE_MS - 3000);
+    expect(bots[0].room!.players[1]).toMatchObject({ connected: false, alive: true });
+    b.goOnline();
+    srv.clock.advance(2500);
+    const resume = b.of('resume').at(-1)!;
+    expect(resume.round).not.toBeNull();
+    expect(resume.round!.alive).toContain(b.id);
+    expect(Object.keys(resume.round!.boards).sort()).toEqual(bots.map((x) => x.id).sort());
+    expect(bots[0].room!.players[1]).toMatchObject({ connected: true, alive: true });
+    expect(b.of('dead').length).toBe(0);
+  });
+
+  it('reconnect after 10 s: out for that round, still in the match, plays the next round', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 3, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 1000);
+    const b = bots[1];
+    b.goOffline();
+    srv.clock.advance(RECONNECT_GRACE_MS + 4500);
+    expect(bots[0].of('dead')).toMatchObject([{ player: b.id, place: 3 }]);
+    b.goOnline();
+    srv.clock.advance(3000);
+    expect(b.of('resume').at(-1)!.round!.alive).not.toContain(b.id);
+    bots[2].send({ t: 'dead', at: 100 });
+    srv.clock.advance(ROUND_SETTLE_MS + ROUND_RESULT_MS + 100);
+    expect(b.of('start').at(-1)!.players).toContain(b.id);
+  });
+
+  it('host leaves mid-round: host moves to the earliest joiner, the round goes on', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 4, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 1000);
+    host.conn.leave();
+    srv.clock.advance(200);
+    const v = bots[3].room!;
+    expect(v.hostId).toBe(bots[1].id);
+    expect(v.players.map((p) => p.name)).toEqual(['P1', 'P2', 'P3']);
+    expect(v.phase).toBe('playing');
+    expect(bots[3].of('dead')).toMatchObject([{ player: host.id }]);
+  });
+
+  it('host killed (link gone for good): host moves after the grace; last players out end the match', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 3, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 1000);
+    host.goOffline();
+    srv.clock.advance(RECONNECT_GRACE_MS + 5000);
+    expect(bots[1].room!.hostId).toBe(bots[1].id);
+    expect(bots[1].room!.phase).toBe('playing');
+    bots[2].send({ t: 'dead', at: 100 });
+    srv.clock.advance(ROUND_SETTLE_MS + 100);
+    expect(bots[1].of('roundEnd')[0].winner).toBe(bots[1].id);
+  });
+
+  it('spectators can become host only when no seated player is left', () => {
+    const srv = server();
+    const { bots, host, code } = room(srv, 1);
+    const s = new Bot(srv.hub, srv.clock, 'S');
+    s.conn.join(code, 'S', true);
+    srv.clock.advance(50);
+    const p = new Bot(srv.hub, srv.clock, 'Q');
+    p.conn.join(code, 'Q');
+    srv.clock.advance(50);
+    host.conn.leave();
+    srv.clock.advance(100);
+    expect(s.room!.hostId).toBe(p.id);
+    p.conn.leave();
+    srv.clock.advance(100);
+    expect(s.room!.hostId).toBe(s.id);
+    expect(bots.length).toBe(1);
+  });
+
+  it('empty room: removed 10 s after the last connection drops; a resume inside keeps it', () => {
+    const srv = server();
+    const { bots, code } = room(srv, 2);
+    for (const b of bots) b.goOffline();
+    srv.clock.advance(EMPTY_ROOM_MS - 2000);
+    expect(srv.registry.room(code)).toBeDefined();
+    bots[0].goOnline();
+    srv.clock.advance(4000);
+    expect(srv.registry.room(code)).toBeDefined();
+    bots[0].goOffline();
+    srv.clock.advance(EMPTY_ROOM_MS + 5000);
+    expect(srv.registry.roomCount).toBe(0);
+    expect(srv.hub.sessionCount).toBe(0);
+  });
+
+  it('lobby ghost: a player gone longer than the grace frees its seat and name', () => {
+    const srv = server();
+    const { bots, code } = room(srv, 2);
+    bots[1].goOffline();
+    srv.clock.advance(RECONNECT_GRACE_MS + 5000);
+    expect(bots[0].room!.players.map((p) => p.name)).toEqual(['P0']);
+    const again = new Bot(srv.hub, srv.clock, 'P1');
+    again.conn.join(code, 'P1');
+    srv.clock.advance(50);
+    expect(again.of('welcome').length).toBe(1);
+  });
+});
