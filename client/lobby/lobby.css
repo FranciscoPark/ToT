@@ -216,3 +216,6 @@
 .attack-table .num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }
 .bullets { display: grid; gap: 8px; padding-left: 20px !important; list-style: disc; }
 @media (max-width: 600px) { .keys-table { grid-template-columns: 1fr; } }
+
+.lost-panel { display: grid; gap: 16px; padding: 16px; border-radius: var(--l-radius); background: var(--l-surface); border: 1px solid var(--l-warn); }
+.lost-actions { display: flex; flex-wrap: wrap; gap: 8px; }

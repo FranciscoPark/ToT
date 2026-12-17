@@ -36,6 +36,8 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
     return e?.code === 'replaced' ? { field: 'form', code: e.code } : null;
   });
   const mountedAt = useRef(Date.now());
+  // The room whose seat was given up after the link stayed down: offered for a rejoin below.
+  const [lostRoom, setLostRoom] = useState<{ code: string; name: string } | null>(null);
   const [offerSpectate, setOfferSpectate] = useState(false);
   const saved = conn.savedSession;
   const [resuming, setResuming] = useState(() => !!saved && (!joinCode || joinCode === saved.code));
@@ -45,10 +47,12 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   // Back here after the link died for good (grace over) or never worked: normalise the connection and say so.
   useEffect(() => {
     if (status === 'lost') {
+      const gone = conn.lostRoom;
       conn.leave();
       setResuming(false);
       setPending(null);
-      setShown({ field: 'form', key: resuming ? 'home.sessionExpired' : 'home.lost' });
+      setLostRoom(gone);
+      setShown(gone ? null : { field: 'form', key: resuming ? 'home.sessionExpired' : 'home.lost' });
     }
   }, [status, conn, resuming]);
 
@@ -101,6 +105,15 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
     else conn.join(target, n.name, spectate || undefined);
   };
 
+  const rejoin = (spectate: boolean) => {
+    if (!lostRoom) return;
+    store.clearError();
+    setShown(null);
+    setPending({ at: Date.now(), spectate });
+    conn.join(lostRoom.code, lostRoom.name, spectate || undefined);
+    setLostRoom(null);
+  };
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     submit(joinCode || typedCode ? 'join' : 'create');
@@ -136,6 +149,25 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
           <h1 className="wordmark">{t('app.name')}</h1>
           <p className="muted">{t('home.tagline')}</p>
         </header>
+
+        {lostRoom && (
+          <div className="lost-panel" role="alert" data-testid="lost-panel">
+            <p>
+              <strong>{t('home.seatLost', { code: lostRoom.code })}</strong>
+            </p>
+            <div className="lost-actions">
+              <button type="button" className="btn primary" data-testid="rejoin" onClick={() => rejoin(false)}>
+                {t('home.rejoin')}
+              </button>
+              <button type="button" className="btn" data-testid="rejoin-spectator" onClick={() => rejoin(true)}>
+                {t('home.joinAsSpectator')}
+              </button>
+              <button type="button" className="btn ghost" data-testid="lost-home" onClick={() => setLostRoom(null)}>
+                {t('home.toHome')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {joinCode && (
           <p className="invite-note" data-testid="invite-note">

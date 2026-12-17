@@ -68,6 +68,8 @@ export class Connection {
   private transport: Transport | null = null;
   private intent: Intent | null = null;
   private session: { code: string; token: string; name: string } | null = null;
+  private lost: { code: string; name: string } | null = null;
+  private graceTimer: unknown = null;
   private handlers = new Map<string, Set<(m: ServerMsg) => void>>();
   private stateCbs = new Set<(s: ConnState) => void>();
   private timer: unknown = null;
@@ -99,6 +101,11 @@ export class Connection {
     return this.session && { code: this.session.code, name: this.session.name };
   }
 
+  /** The room whose seat was given up (grace over, or the server no longer knows the token): offered for a rejoin as a new player or spectator. Cleared by create/join. */
+  get lostRoom(): { code: string; name: string } | null {
+    return this.lost;
+  }
+
   /** Server clock now, estimated (ms epoch). */
   serverNow(): number {
     return this.clock.now() + this.clockSync.offset;
@@ -110,12 +117,14 @@ export class Connection {
   }
 
   create(name: string): void {
+    this.lost = null;
     this.forgetSession();
     this.intent = { t: 'create', name };
     this.open();
   }
 
   join(code: string, name: string, spectate?: boolean): void {
+    this.lost = null;
     if (this.session && this.session.code !== code) this.forgetSession();
     this.intent = { t: 'join', code, name, spectate };
     this.open();
@@ -219,6 +228,7 @@ export class Connection {
           /* blocked storage: resume works until reload */
         }
         this.attempt = 0;
+        this.clock.clearTimeout(this.graceTimer);
         this.setState({ status: 'connected', rttMs: this.state.rttMs, deadline: null });
         this.ping();
         break;
@@ -235,11 +245,7 @@ export class Connection {
       case 'error':
         if (msg.code === 'badToken' || msg.code === 'roomNotFound') {
           // The server no longer knows this seat (restart, or grace over and the room is gone).
-          if (this.session) {
-            this.forgetSession();
-            this.intent = null;
-            this.setState({ status: 'lost', rttMs: this.state.rttMs, deadline: null });
-          }
+          if (this.session) this.giveUp(msg.code === 'badToken');
         }
         if (msg.code === 'replaced') this.intent = null;
         break;
@@ -263,10 +269,37 @@ export class Connection {
       return;
     }
     const deadline = this.state.deadline ?? this.clock.now() + RECONNECT_GRACE_MS;
-    this.setState({ status: this.clock.now() > deadline ? 'lost' : 'reconnecting', rttMs: this.state.rttMs, deadline });
+    if (this.clock.now() > deadline) {
+      this.giveUp(true);
+      return;
+    }
+    if (this.state.status !== 'reconnecting') {
+      // Past the deadline the seat is gone for good: stop trying even if no attempt happens to fail then.
+      this.clock.clearTimeout(this.graceTimer);
+      this.graceTimer = this.clock.setTimeout(() => {
+        if (this.state.status === 'reconnecting') this.giveUp(true);
+      }, Math.max(0, deadline - this.clock.now()) + 1);
+    }
+    this.setState({ status: 'reconnecting', rttMs: this.state.rttMs, deadline });
     const wait = RECONNECT_BACKOFF_MS[Math.min(this.attempt, RECONNECT_BACKOFF_MS.length - 1)];
     this.attempt++;
     this.retryTimer = this.clock.setTimeout(() => this.open(), wait);
+  }
+
+  /**
+   * Stop for good: no more reconnect attempts, the saved session is dropped. `offerRejoin` keeps the room's code
+   * and name in lostRoom so the UI can offer to join it again as a new player or spectator.
+   */
+  private giveUp(offerRejoin: boolean) {
+    this.lost = offerRejoin && this.session ? { code: this.session.code, name: this.session.name } : null;
+    this.intent = null;
+    this.stopTimers();
+    const t = this.transport;
+    this.transport = null;
+    this.channel.detach();
+    t?.close();
+    this.forgetSession();
+    this.setState({ status: 'lost', rttMs: this.state.rttMs, deadline: null });
   }
 
   private ping() {
@@ -301,6 +334,7 @@ export class Connection {
   private stopTimers() {
     this.clock.clearTimeout(this.timer);
     this.clock.clearTimeout(this.retryTimer);
+    this.clock.clearTimeout(this.graceTimer);
     this.timer = null;
   }
 

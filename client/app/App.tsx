@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { GameScreen } from '../screens/GameScreen.tsx';
 import { HomeScreen } from '../lobby/HomeScreen.tsx';
 import { ResultsScreen } from '../lobby/ResultsScreen.tsx';
@@ -15,12 +16,13 @@ import { useRoute } from './router.ts';
 export function App() {
   const route = useRoute();
   const phase = useStore((s) => s.room?.phase ?? null);
-  // DEV only: the styled shells without a server (/?shell=game, /?shell=room; docs/DESIGN.md).
+  // DEV only: the screens without a server, fed with mock room data (/?shell=room|game|results; client/app/devShell.ts).
   const shell = import.meta.env.DEV ? new URLSearchParams(location.search).get('shell') : null;
+  useEffect(() => {
+    if (shell) void import('./devShell.ts').then((m) => m.applyShell(shell));
+  }, [shell]);
   let screen;
-  if (shell === 'game') screen = <GameScreen />;
-  else if (shell === 'room') screen = <RoomScreen />;
-  else if (phase === 'lobby') screen = <RoomScreen />;
+  if (phase === 'lobby') screen = <RoomScreen />;
   else if (phase === 'countdown' || phase === 'playing' || phase === 'roundEnd') screen = <GameScreen />;
   else if (phase === 'matchEnd') screen = <ResultsScreen />;
   else if (route.name === 'practice') screen = <PracticeScreen />;

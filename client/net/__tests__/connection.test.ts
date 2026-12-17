@@ -259,9 +259,71 @@ describe('Connection', () => {
     b.conn.create('Bob');
     clock.advance(10);
     expect(b.conn.state.status).toBe('lost');
+  });
+
+  it('after lost the client stops retrying for good and keeps the room for a rejoin', () => {
+    const { clock, net, hub } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const code = a.lastRoom()!.code;
+    net.down = true;
+    net.current.cut();
+    clock.advance(RECONNECT_GRACE_MS + 50);
+    expect(a.conn.state.status).toBe('lost');
+    expect(a.conn.lostRoom).toEqual({ code, name: 'Ann' });
+    expect(a.conn.savedSession).toBeNull();
+    expect(a.storage.map.has('tot.session')).toBe(false);
     const n = net.connectAt.length;
-    clock.advance(10_000);
-    expect(net.connectAt.length - n).toBeLessThanOrEqual(5); // a's retries only
+    clock.advance(60_000);
+    expect(net.connectAt.length).toBe(n); // no attempts, no timers left
+    expect(a.conn.state.status).toBe('lost');
+
+    // The server is back: a new player can join the same room (the old seat is gone).
+    net.down = false;
+    const b = client(net, clock);
+    b.conn.create('Bob');
+    clock.advance(100);
+    const code2 = b.lastRoom()!.code;
+    a.conn.join(code2, 'Ann');
+    clock.advance(200);
+    expect(a.conn.state.status).toBe('connected');
+    expect(a.conn.lostRoom).toBeNull();
+    expect(a.lastRoom()!.players.map((p) => p.name).sort()).toEqual(['Ann', 'Bob']);
+    expect(hub.sessionCount).toBeGreaterThanOrEqual(2);
+  });
+
+  it('gives up at the deadline even while a connection attempt is still pending', () => {
+    const { clock, net } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    net.down = true;
+    net.current.cut();
+    clock.advance(0);
+    const cutAt = clock.now();
+    clock.advance(RECONNECT_GRACE_MS + 5);
+    expect(a.conn.state.status).toBe('lost');
+    expect(net.connectAt.every((t) => t <= cutAt + RECONNECT_GRACE_MS)).toBe(true);
+  });
+
+  it('a server that no longer knows the room or token: lost at once, no retries; only a stale token offers a rejoin', () => {
+    const { clock, net } = setup();
+    const storage = fakeStorage();
+    storage.setItem('tot.session', JSON.stringify({ code: 'ABCD', token: 'stale', name: 'Ann' }));
+    const a = client(net, clock, storage);
+    a.conn.resume();
+    clock.advance(100);
+    expect(a.conn.state.status).toBe('lost');
+    expect(a.conn.lostRoom).toEqual({ code: 'ABCD', name: 'Ann' });
+    const n = net.connectAt.length;
+    clock.advance(30_000);
+    expect(net.connectAt.length).toBe(n);
+    // roomNotFound on a join: nothing to rejoin
+    const b = client(net, clock);
+    b.conn.join('ZZZZ', 'Bob');
+    clock.advance(100);
+    expect(b.conn.lostRoom).toBeNull();
   });
 
   it('reliable messages sent while down (or lost in flight, or unacked) reach the server exactly once', () => {

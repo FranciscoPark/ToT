@@ -161,6 +161,8 @@ export interface Store {
   drainGarbage(): ServerMsgOf<'garbage'>[];
   /** Clear the error banner. */
   clearError(): void;
+  /** Swap the whole state (dev shells and tests only: client/app/devShell.ts). */
+  replace(next: ClientState): void;
   readonly conn: Connection;
 }
 
@@ -195,6 +197,9 @@ export function createStore(conn: Connection): Store {
     },
     clearError() {
       set({ ...state, lastError: null });
+    },
+    replace(next) {
+      set(next);
     },
   };
 }
