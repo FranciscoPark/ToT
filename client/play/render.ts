@@ -3,7 +3,7 @@ import { token } from '../theme/theme.ts';
 
 /*
  * Canvas drawing for the own board, hold and next slots. Colours come from the theme tokens (--piece-i ... --garbage,
- * --surface ...) with fallbacks so the board is readable before the design pass lands. Everything is drawn from
+ * --surface ...) with the night palette as fallback. Everything is drawn from
  * the engine state plus a short list of timed effects; no layout is baked in: the caller passes the cell size.
  */
 
@@ -19,18 +19,19 @@ export interface Palette {
   fg: string;
 }
 
+/** Used only when a token is missing: the ToT night palette (client/theme/tokens.css). */
 const FALLBACK: Record<string, string> = {
-  '--piece-i': '#5cc7d6',
-  '--piece-o': '#e3c15a',
-  '--piece-t': '#b07fd6',
-  '--piece-s': '#6dc27a',
-  '--piece-z': '#e0726b',
-  '--piece-j': '#6f8fe0',
-  '--piece-l': '#e39a5a',
-  '--garbage': '#7d8794',
-  '--surface': '#171b22',
-  '--line': 'rgba(255,255,255,0.06)',
-  '--fg': '#e8ecf2',
+  '--piece-i': '#f1ebdf',
+  '--piece-o': '#f97266',
+  '--piece-t': '#e4bc52',
+  '--piece-s': '#2e75cf',
+  '--piece-z': '#d7aee0',
+  '--piece-j': '#9d5b12',
+  '--piece-l': '#85d49d',
+  '--garbage': '#687280',
+  '--surface': '#1a2130',
+  '--line': '#2b3447',
+  '--fg': '#e8ecf3',
 };
 
 function tok(name: string): string {
