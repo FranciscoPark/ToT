@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { store } from '../../store/store.ts';
 import { GarbageMeter } from '../GarbageMeter.tsx';
-import { OpponentRail } from '../OpponentRail.tsx';
+import { OpponentCard, OpponentRail } from '../OpponentRail.tsx';
 import { OverlayView, RoundOverlay } from '../RoundOverlay.tsx';
 import { SpectatorView } from '../SpectatorView.tsx';
 import { TopBar } from '../TopBar.tsx';
 import { overlayOf } from '../model.ts';
 import { applyScenario, scenario, type ScenarioOptions } from '../preview/fixtures.ts';
-import { tr } from '../../i18n/index.ts';
+import { tr, translate } from '../../i18n/index.ts';
 
 // The components read the app's one store, so each case loads a fake state into it through its real reducer.
 function load(o: ScenarioOptions) {
@@ -77,6 +77,40 @@ describe('garbage meter', () => {
     expect(m).toContain('data-danger="true"');
     expect(m).toContain('aria-valuenow="9"');
     expect(meter(0)).toContain('aria-valuenow="0"');
+  });
+});
+
+describe('garbage meter ticks, number and danger', () => {
+  const wrap = (pending: number) => {
+    store.setLocal({ pending });
+    return renderToStaticMarkup(createElement(GarbageMeter));
+  };
+  it('has a tick layer, a fill of one row per line and the number at the top of the fill', () => {
+    const h = wrap(5);
+    expect(h).toContain('class="gm-ticks"');
+    expect(h).toContain('--fill:0.25'); // 5 of the 20 visible rows
+    expect(h).toContain('<span class="gm-n">5</span>');
+    expect(h).not.toContain('gm-tag');
+    expect(wrap(0)).not.toContain('gm-count');
+  });
+  it('above 8 the danger state adds stripes and a label, not only a colour', () => {
+    expect(wrap(8)).not.toContain('gm-stripes');
+    const h = wrap(9);
+    expect(h).toContain('gm-stripes');
+    expect(h).toContain('<span class="gm-tag">위험</span>');
+    expect(h).toContain('data-danger="true"');
+  });
+  it('a hit from an opponent flashes that card (and only with a hit counter)', () => {
+    const o = { id: 'p2', name: 'A', wins: 0, hotkey: 1, cells: null, pending: 0, connected: true, place: null, isTarget: false, targetsMe: true, aimsAt: null };
+    const on = renderToStaticMarkup(createElement(OpponentCard, { o, t: tr, selectable: true, hitN: 3 }));
+    const off = renderToStaticMarkup(createElement(OpponentCard, { o, t: tr, selectable: true }));
+    expect(on).toContain('data-testid="opp-hit"');
+    expect(on).toContain('data-hit="true"');
+    expect(off).not.toContain('opp-hit');
+  });
+  it('English wins label reads "Wins N"', () => {
+    expect(translate('en', 'hud.wins', { n: 0 })).toBe('Wins 0');
+    expect(translate('ko', 'hud.wins', { n: 2 })).toBe('2승');
   });
 });
 

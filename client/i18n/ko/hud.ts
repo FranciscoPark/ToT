@@ -17,6 +17,7 @@ export const hud: Record<keyof typeof en, string> = {
   'hud.offline': '연결 끊김',
   'hud.garbage': '받을 방해 줄 {n}줄',
   'hud.you': '나',
+  'hud.danger': '위험',
   'hud.go': '시작!',
   'hud.koWatching': '이번 라운드는 탈락했습니다. 관전합니다.',
   'hud.roundResult': '라운드 결과',
