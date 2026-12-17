@@ -1,0 +1,48 @@
+{
+  "name": "tot",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ToT: a 2-6 player versus falling-block puzzle game for PC browsers. Friends join one room by a 4-character code.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FranciscoPark/ToT.git"
+  },
+  "homepage": "https://github.com/FranciscoPark/ToT#readme",
+  "bugs": {
+    "url": "https://github.com/FranciscoPark/ToT/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "vite",
+    "dev:server": "node --watch server/main.ts",
+    "typecheck": "tsc -p tsconfig.shared.json && tsc -p tsconfig.json && tsc -p tsconfig.server.json",
+    "lint": "npm run typecheck",
+    "build": "npm run typecheck && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "node e2e/run.mjs",
+    "host": "npm run build && node server/main.ts",
+    "serve": "node server/main.ts"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

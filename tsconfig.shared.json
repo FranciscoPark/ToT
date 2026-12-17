@@ -1,0 +1,20 @@
+{
+  "//": "The shared module must stay DOM-free and Node-free: compile it with no DOM lib and no Node types so any such reference fails the build.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "noUnusedLocals": true,
+    "types": []
+  },
+  "include": ["shared"],
+  "exclude": ["shared/__tests__"]
+}

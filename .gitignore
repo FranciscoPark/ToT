@@ -1,0 +1,11 @@
+node_modules
+dist
+*.log
+.vitest
+.DS_Store
+# Screenshots written by npm run e2e
+/screenshots/
+# Screenshots written by the Hallmark design linter (sloplint --render)
+/.hallmark/
+# Local Claude Code session state
+/.claude/
