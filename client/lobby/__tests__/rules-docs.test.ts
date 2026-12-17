@@ -62,6 +62,11 @@ describe('rulebooks match the code', () => {
       expect(DEFAULT_HANDLING.keys.hardDrop).toEqual(['Space']);
       expect(docs[lang]).toContain('Space');
     });
+    it(`${lang}: seat held past the grace`, () => {
+      const minutes = C.LOBBY_SEAT_HOLD_MS / 60000;
+      expect(flat(docs[lang])).toContain(flat(lang === 'ko' ? `대기실에서는 ${minutes}분` : `${minutes} minutes in the waiting room`));
+      expect(flat(docs[lang])).toContain(flat(lang === 'ko' ? `${C.MAX_ABSENT_ROUNDS}라운드 연속` : `${C.MAX_ABSENT_ROUNDS} rounds in a row`));
+    });
     it(`${lang}: no forbidden name`, () => expect(docs[lang].toLowerCase()).not.toContain('tetris'));
   }
 });

@@ -82,7 +82,7 @@ The host chooses which modes are allowed (all three by default). Each player pic
 
 ## Elimination and winning
 
-You are out when the spot for the next piece is blocked. You are also out if you stay disconnected for 10 seconds.
+You are out when the spot for the next piece is blocked. You are also out for the round if you stay disconnected for 10 seconds (your seat and wins stay).
 
 The last player left wins the round. If the last two go out at the same moment and nobody remains, the round has no winner and no win is awarded. The first to reach 3 round wins (the host can set 1-5) wins the match.
 
@@ -115,4 +115,4 @@ The host can set it per player. Sending 50% and receiving 50% are separate switc
 
 ## If the connection drops
 
-A dropped connection never ends the game. A notice shows that the game is reconnecting, and it reconnects by itself. Back within 10 seconds, you continue in the same seat on the same board. Reloading the page returns you to the same room and seat. Garbage sent and garbage received stay in step across drops and reconnects. After 10 seconds you are out for that round but stay in the match and rejoin from the next round. A link silent for 4 seconds is treated as dead and reconnected at once.
+A dropped connection never ends the game. A notice shows that the game is reconnecting, and it reconnects by itself. Back within 10 seconds, you continue in the same seat on the same board. Reloading the page returns you to the same room and seat. Garbage sent and garbage received stay in step across drops and reconnects. After 10 seconds you are out for that round only. Your seat, nickname and wins are held until the match ends (2 minutes in the waiting room); the screen shows "out this round, reconnecting" and keeps reconnecting. When you are back you watch the current round from your seat and play from the next one with your wins intact. If you are still away when 2 rounds in a row end (counting the one you dropped in), the seat is released (so nobody piles up wins against an empty board) and you are offered to join again. The host role moves on after 10 seconds. A link silent for 4 seconds is treated as dead and reconnected at once.
