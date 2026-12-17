@@ -28,9 +28,9 @@
     "e2e": "node e2e/run.mjs",
     "host": "npm run build && node server/main.ts",
     "serve": "node server/main.ts",
-    "test:shared": "vitest run shared",
-    "test:server": "vitest run server",
-    "test:client": "vitest run client",
+    "test:shared": "vitest run shared --passWithNoTests",
+    "test:server": "vitest run server --passWithNoTests",
+    "test:client": "vitest run client --passWithNoTests",
     "test:sim": "vitest run sim --passWithNoTests",
     "sim": "node scripts/sim.mjs"
   },

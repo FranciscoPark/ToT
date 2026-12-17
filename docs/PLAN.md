@@ -238,7 +238,7 @@ base가 끝난 뒤 다섯 레인이 동시에 일한다. **두 레인이 같은 
 
 | 레인 | 소유 폴더/파일 | 시험 파일 |
 | --- | --- | --- |
-| **base** (공유, 고정) | `shared/**`, `client/net/**`, `client/store/**`, `client/app/**`, `client/screens/**`, `client/theme/**`, `client/settings/**`, `client/i18n/index.ts`, `client/i18n/*/common.ts`, `server/app.ts`, `server/hub.ts`, `server/main.ts`, `scripts/dev.mjs`, `e2e/run.mjs`, `e2e/lib.mjs`, `e2e/smoke.e2e.mjs`, `index.html`, `package.json`, `package-lock.json`, `tsconfig*.json`, `vite.config.ts`, `.github/**`, `docs/PLAN.md`, `docs/DESIGN.md` | `shared/__tests__/**`, `server/__tests__/hub*.test.ts` |
+| **base** (공유, 고정) | `shared/**`, `client/net/**`, `client/store/**`, `client/app/**`, `client/screens/**`, `client/theme/**`, `client/settings/**`, `client/i18n/index.ts`, `client/i18n/*/common.ts`, `server/app.ts`, `server/hub.ts`, `server/main.ts`, `scripts/dev.mjs`, `e2e/run.mjs`, `e2e/lib.mjs`, `e2e/chrome.mjs`, `e2e/smoke.e2e.mjs`, `index.html`, `package.json`, `package-lock.json`, `tsconfig*.json`, `vite.config.ts`, `.github/**`, `docs/PLAN.md`, `docs/DESIGN.md` | `shared/__tests__/**`, `server/__tests__/hub*.test.ts` |
 | **play** | `client/play/**`, `client/i18n/{ko,en}/play.ts`, `public/sounds/**` | `client/play/__tests__/**`, `e2e/play-*.e2e.mjs` |
 | **versus-hud** | `client/hud/**`, `client/i18n/{ko,en}/hud.ts` | `client/hud/__tests__/**`, `e2e/hud-*.e2e.mjs` |
 | **server** | `server/rooms/**` | `server/__tests__/rooms*.test.ts`, `e2e/server-*.e2e.mjs` |

@@ -45,6 +45,7 @@ import {
   cleanCode,
   cleanName,
   nextRandom,
+  restoreGame,
 } from '../index.ts';
 
 /** Fill rows 0..n-1 completely except the listed columns. */
@@ -404,5 +405,20 @@ describe('protocol validation', () => {
     expect(cleanName('x'.repeat(13))).toBeNull();
     expect(cleanCode('ab2c')).toBe('AB2C');
     expect(cleanCode('AB0C')).toBeNull();
+  });
+});
+
+describe('restoreGame', () => {
+  it('rebuilds the board, hold and the piece sequence from a snapshot', () => {
+    let g = createGame({ seed: 77 });
+    g = run(g, [{ t: 'hold' }]).state;
+    for (let i = 0; i < 9; i++) g = run(g, [{ t: i % 2 ? 'leftWall' : 'rightWall' }, { t: 'hardDrop' }]).state;
+    const cells = decodeBoard(encodeBoard(g.matrix))!;
+    const r = restoreGame({ seed: 77, cells, pieces: g.stats.pieces, hold: g.hold, nowMs: 5000 });
+    expect(r.active!.kind).toBe(g.active!.kind);
+    expect(r.queue.slice(0, NEXT_COUNT)).toEqual(g.queue.slice(0, NEXT_COUNT));
+    expect(r.hold).toBe(g.hold);
+    expect(r.matrix.slice(0, 200)).toEqual(g.matrix.slice(0, 200));
+    expect(r.lastMs).toBe(5000);
   });
 });
