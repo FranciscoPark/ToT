@@ -1,7 +1,7 @@
 import { SUDDEN_DEATH_START_MS, type Handicap } from '../shared/index.ts';
 import { parseSkill, type Skill, SKILLS } from './bot.ts';
 import { FAULT_PRESETS, type FaultPlan, makeRng } from './faults.ts';
-import { type MatchConfig, type MatchResult, runMatch } from './harness.ts';
+import { type MatchConfig, type MatchResult, type PlayerSpec, runMatch } from './harness.ts';
 
 /*
  * Balance runs: a deterministic line-up per seed, run in a shard (`--shard i/n` takes the seeds with
@@ -18,6 +18,10 @@ export interface RunOptions {
   players?: number;
   /** Fixed skills (cycled over the seats); default: drawn per player. */
   skills?: string[];
+  /** Fixed line-up for every seed: comma list of `skill[+s][+r][@target]`, e.g. `high+s,low+r` (s = send half, r = receive half, target random|retaliate|manual). */
+  lineup?: string;
+  /** Target mode for every bot, or `mixed` for a random one per player. */
+  targeting?: 'random' | 'retaliate' | 'manual' | 'mixed';
   /** Chance per player of each handicap half (send / receive); 0 = none. */
   handicapRate?: number;
   winsToMatch?: number;
@@ -36,8 +40,23 @@ export function parseShard(s: string | undefined): { i: number; n: number } | un
 }
 
 /** The match for a seed: who plays, at which skill, with which handicap. */
-export function lineup(seed: number, o: Pick<RunOptions, 'players' | 'skills' | 'handicapRate' | 'winsToMatch' | 'faults' | 'server'>): MatchConfig {
+type Targets = 'random' | 'retaliate' | 'manual';
+
+function parseLineup(spec: string): PlayerSpec[] {
+  return spec.split(',').map((item, i) => {
+    const [head, target] = item.split('@');
+    const [skill, ...flags] = head.split('+');
+    if (target && !['random', 'retaliate', 'manual'].includes(target)) throw new Error(`bad target "${target}" in --lineup`);
+    // +s / +r halve what the player sends / receives; +s75 / +r75 scale by 0.75 (only a server that allows it accepts that).
+    const mult = (k: 's' | 'r') => (flags.includes(k) ? 0.5 : flags.includes(`${k}75`) ? 0.75 : 1);
+    for (const f of flags) if (!['s', 'r', 's75', 'r75'].includes(f)) throw new Error(`bad handicap flag "+${f}" in --lineup (use +s, +r, +s75, +r75)`);
+    return { name: `P${i + 1}`, skill: parseSkill(skill), handicap: { send: mult('s'), receive: mult('r') } as Handicap, target: target as Targets | undefined };
+  });
+}
+
+export function lineup(seed: number, o: Pick<RunOptions, 'players' | 'skills' | 'handicapRate' | 'winsToMatch' | 'faults' | 'server' | 'lineup' | 'targeting'>): MatchConfig {
   const rnd = makeRng(seed * 2654435761 + 17);
+  if (o.lineup) return { seed, players: parseLineup(o.lineup), settings: { winsToMatch: o.winsToMatch ?? 3 }, faults: o.faults, server: o.server };
   let n = o.players;
   if (!n) {
     const r = rnd();
@@ -48,7 +67,8 @@ export function lineup(seed: number, o: Pick<RunOptions, 'players' | 'skills' | 
   const players = Array.from({ length: n }, (_, i) => {
     const skill = o.skills?.length ? parseSkill(o.skills[i % o.skills.length]) : pool[Math.floor(rnd() * pool.length)];
     const handicap: Handicap = { send: rnd() < rate ? 0.5 : 1, receive: rnd() < rate ? 0.5 : 1 };
-    return { name: `P${i + 1}`, skill, handicap };
+    const target: Targets | undefined = o.targeting === 'mixed' ? (['random', 'retaliate', 'manual'] as const)[Math.floor(rnd() * 3)] : o.targeting;
+    return { name: `P${i + 1}`, skill, handicap, target };
   });
   return { seed, players, settings: { winsToMatch: o.winsToMatch ?? 3 }, faults: o.faults, server: o.server };
 }
@@ -112,6 +132,11 @@ export interface Summary {
   attackPerMin: number;
   bySkill: Group[];
   byHandicap: Group[];
+  /** Lines cancelled against the own queue / lines received; lines that rose into the field. */
+  garbage: { received: number; cancelled: number; rose: number; cancelShare: number; grossPerMin: number };
+  byTarget: Group[];
+  /** Two-player matches by line-up (strongest listed first), win rate of the first. */
+  byMatchup: { key: string; matches: number; firstWinRate: number; meanRoundS: number }[];
   byPlayers: { players: number; matches: number; roundLengthS: number; suddenDeathShare: number }[];
   faults: { disconnects: number; resumes: number; resent: number };
 }
@@ -152,6 +177,22 @@ function groupBy(seats: Seat[], keyOf: (s: Seat) => string, order: string[]): Gr
         survivalS: ss.length ? ms / 1000 / ss.length : 0,
       };
     });
+}
+
+function matchups(ms: MatchResult[]): Summary['byMatchup'] {
+  const tag = (p: MatchResult['players'][number]) => `${p.skill}${p.halfSend ? ' send½' : ''}${p.halfReceive ? ' recv½' : ''}${p.sendMult && p.sendMult !== 1 && p.sendMult !== 0.5 ? ` send${p.sendMult}` : ''}${p.recvMult && p.recvMult !== 1 && p.recvMult !== 0.5 ? ` recv${p.recvMult}` : ''}`;
+  const map = new Map<string, { wins: number; n: number; len: number; rounds: number }>();
+  for (const m of ms.filter((x) => x.players.length === 2)) {
+    const [a, b] = [...m.players].sort((x, y) => y.pps - x.pps || tag(x).localeCompare(tag(y)));
+    const key = `${tag(a)} vs ${tag(b)}`;
+    const e = map.get(key) ?? { wins: 0, n: 0, len: 0, rounds: 0 };
+    e.n++;
+    e.wins += a.matchWinner ? 1 : 0;
+    e.len += m.rounds.reduce((t, r) => t + r.lengthMs, 0);
+    e.rounds += m.rounds.length;
+    map.set(key, e);
+  }
+  return [...map.entries()].map(([key, e]) => ({ key, matches: e.n, firstWinRate: e.wins / e.n, meanRoundS: e.rounds ? e.len / e.rounds / 1000 : 0 }));
 }
 
 export function summarize(matches: MatchResult[]): Summary {
@@ -200,6 +241,19 @@ export function summarize(matches: MatchResult[]): Summary {
     attackPerMin: ms ? sent / (ms / 60_000) : 0,
     bySkill: groupBy(seats, (s) => s.p.skill, ['low', 'mid', 'high']),
     byHandicap: groupBy(seats, handKey, ['none', 'send½', 'receive½', 'send½ + receive½']),
+    garbage: (() => {
+      const received = seats.reduce((a, s) => a + s.p.garbageReceived, 0);
+      const cancelled = seats.reduce((a, s) => a + s.p.cancelled, 0);
+      return {
+        received,
+        cancelled,
+        rose: seats.reduce((a, s) => a + s.p.garbageIn, 0),
+        cancelShare: received ? cancelled / received : 0,
+        grossPerMin: ms ? seats.reduce((a, s) => a + s.p.gross, 0) / (ms / 60_000) : 0,
+      };
+    })(),
+    byTarget: groupBy(seats, (s) => s.p.target, ['random', 'retaliate', 'manual']),
+    byMatchup: matchups(finished),
     byPlayers,
     faults: {
       disconnects: matches.reduce((a, m) => a + m.faults.disconnects, 0),
@@ -242,6 +296,15 @@ export function renderSummary(s: Summary): string {
   };
   table('Win rate by skill (fair = what an even field would give)', s.bySkill);
   table('Win rate by handicap', s.byHandicap);
+  table('Win rate by targeting mode', s.byTarget);
+  const g = s.garbage;
+  L.push(`Garbage: received ${g.received} lines, cancelled ${g.cancelled} (${pct(g.cancelShare)} of received), rose into the field ${g.rose}; gross attack ${f1(g.grossPerMin)} lines/min`);
+  L.push('');
+  if (s.byMatchup.length) {
+    L.push('Two-player line-ups (win rate of the first listed)');
+    for (const m of s.byMatchup) L.push(`  ${m.key.padEnd(34)} ${String(m.matches).padStart(4)} matches  first wins ${pct(m.firstWinRate).padStart(6)}  mean round ${f1(m.meanRoundS)}s`);
+    L.push('');
+  }
   L.push('By player count');
   for (const p of s.byPlayers) L.push(`  ${p.players} players: ${p.matches} matches, mean round ${f1(p.roundLengthS)}s, sudden death ${pct(p.suddenDeathShare)}`);
   if (s.faults.disconnects) L.push('', `Faults: ${s.faults.disconnects} disconnects, ${s.faults.resumes} resumes, ${s.faults.resent} resent frames`);

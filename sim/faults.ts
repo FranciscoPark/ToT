@@ -58,7 +58,12 @@ export function outageLength(plan: FaultPlan, rnd: () => number): number {
 type Opening = Transport & { onOpen?: (cb: () => void) => void };
 
 /** Wrap a transport (a real WebSocket) with latency, jitter, loss and one-way delay in both directions. */
-export function withFaults(inner: Opening, plan: FaultPlan, clock: Clock, rnd: () => number): Opening {
+/**
+ * `lossy` says whether frames may be lost right now: a real WebSocket never loses a frame without closing, so the
+ * harness turns loss on only once the link's handshake (create/join/welcome) is done.
+ */
+export function withFaults(inner: Opening, plan: FaultPlan, clock: Clock, rnd: () => number, lossy: () => boolean = () => true): Opening {
+  const drops = () => !!plan.dropRate && lossy() && rnd() < plan.dropRate;
   const delay = () => (plan.latencyMs ?? 0) + (plan.jitterMs ? rnd() * plan.jitterMs : 0);
   let lastOut = 0;
   let lastIn = 0;
@@ -76,7 +81,7 @@ export function withFaults(inner: Opening, plan: FaultPlan, clock: Clock, rnd: (
       return inner.isOpen;
     },
     send(d) {
-      if (plan.dropRate && rnd() < plan.dropRate) return;
+      if (drops()) return;
       later(() => inner.send(d), 'out');
     },
     close() {
@@ -84,7 +89,7 @@ export function withFaults(inner: Opening, plan: FaultPlan, clock: Clock, rnd: (
     },
     onMessage(cb) {
       inner.onMessage((d) => {
-        if (plan.dropRate && rnd() < plan.dropRate) return;
+        if (drops()) return;
         later(() => cb(d), 'in');
       });
     },

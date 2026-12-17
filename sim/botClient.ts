@@ -38,6 +38,10 @@ export interface RoundLog {
   /** Garbage ids seen twice (must stay 0). */
   duplicates: number;
   pieces: number;
+  /** Engine numbers summed over this bot's locks: attack before cancelling, cancelled against its own queue, lines that rose. */
+  gross: number;
+  cancelled: number;
+  garbageIn: number;
   diedAt: number | null;
   /** Filled by roundEnd. */
   standings: RoundStanding[] | null;
@@ -62,6 +66,8 @@ export interface BotOptions {
   url?: string;
   /** Send `rematch` after every matchEnd and ready up again (filling seats for a human). */
   rematch?: boolean;
+  /** How this bot's attacks pick a target (default: the room's default, random). `manual` picks a random opponent each round. */
+  target?: 'random' | 'retaliate' | 'manual';
   /** Set on the bot that creates the room and starts matches. */
   host?: HostPlan;
   log?: (line: string) => void;
@@ -73,6 +79,13 @@ export class BotClient {
   readonly conn: Connection;
   readonly rounds = new Map<number, RoundLog>();
   readonly errors: string[] = [];
+  /** One line of context per server error, for violation reports. */
+  readonly errorNotes: string[] = [];
+  /** Recent room-phase changes and own start messages with ms since this bot was made, for error reports. */
+  private readonly trail: string[] = [];
+  private readonly born = Date.now();
+  private startsSent = 0;
+  private settingsSent = 0;
   me: PlayerId | null = null;
   room: RoomView | null = null;
   matchWinner: PlayerId | null = null;
@@ -110,7 +123,10 @@ export class BotClient {
     c.on('roundEnd', (m) => this.onRoundEnd(m));
     c.on('matchEnd', (m) => this.onMatchEnd(m));
     c.on('resume', (m) => this.onResume(m));
-    c.on('error', (m) => this.errors.push(m.code));
+    c.on('error', (m) => {
+      this.errors.push(m.code);
+      this.errorNotes.push(`${m.code} while room phase ${this.room?.phase ?? '?'} (starts sent ${this.startsSent}, settings sent ${this.settingsSent}, status ${this.conn.state.status}) trail: ${this.trail.join(' ')}`);
+    });
   }
 
   create(): void {
@@ -142,11 +158,18 @@ export class BotClient {
 
   private onWelcome(m: ServerMsgOf<'welcome'>) {
     this.me = m.you;
+    this.note(`welcome${m.resumed ? '(resumed)' : ''}:${m.room.phase}`);
     this.room = m.room;
     this.afterRoom();
   }
 
+  private note(what: string) {
+    this.trail.push(`${what}@${Date.now() - this.born}`);
+    if (this.trail.length > 12) this.trail.shift();
+  }
+
   private onRoom(room: RoomView) {
+    if (room.phase !== this.room?.phase) this.note(`room:${room.phase}`);
     this.room = room;
     this.afterRoom();
   }
@@ -167,7 +190,10 @@ export class BotClient {
     if (!host || room.hostId !== this.me) return;
     if (!this.configured && room.players.length >= host.expected) {
       this.configured = true;
-      if (host.settings) this.conn.send({ t: 'settings', settings: host.settings });
+      if (host.settings) {
+        this.settingsSent++;
+        this.conn.send({ t: 'settings', settings: host.settings });
+      }
       for (const p of room.players) {
         const h = host.handicaps?.[p.name];
         if (h) this.conn.send({ t: 'handicap', player: p.id, handicap: h });
@@ -175,6 +201,8 @@ export class BotClient {
     }
     if (this.configured && !this.startedLobby && room.players.length >= host.expected && room.players.every((p) => p.ready && p.connected)) {
       this.startedLobby = true;
+      this.startsSent++;
+      this.note(`start-sent#${this.startsSent}(view ${room.phase}, ${room.players.length}p/${room.players.filter((p) => p.ready).length}rdy/${room.players.filter((p) => p.connected).length}conn)`);
       this.conn.send({ t: 'start' });
     }
   }
@@ -182,7 +210,8 @@ export class BotClient {
   private onStart(m: ServerMsgOf<'start'>) {
     this.stop();
     this.game = null;
-    const log: RoundLog = { round: m.round, startedAt: m.startAt, attackSent: 0, attacks: 0, garbageReceived: 0, garbageMsgs: 0, duplicates: 0, pieces: 0, diedAt: null, standings: null, winner: undefined };
+    this.pickTarget(m.players);
+    const log: RoundLog = { round: m.round, startedAt: m.startAt, attackSent: 0, attacks: 0, garbageReceived: 0, garbageMsgs: 0, duplicates: 0, pieces: 0, gross: 0, cancelled: 0, garbageIn: 0, diedAt: null, standings: null, winner: undefined };
     this.rounds.set(m.round, log);
     this.cur = log;
     if (!this.me || !m.players.includes(this.me)) return;
@@ -191,6 +220,15 @@ export class BotClient {
     this.seen = new Set();
     this.game = createGame({ seed: m.seed, tspinBonus: m.settings.tspinBonus });
     this.schedule(Math.max(0, this.conn.toLocal(m.startAt) - this.clock.now()) + 50);
+  }
+
+  private pickTarget(players: PlayerId[]) {
+    const mode = this.opts.target;
+    if (!mode || !this.me) return;
+    if (mode === 'manual') {
+      const others = players.filter((p) => p !== this.me);
+      if (others.length) this.conn.send({ t: 'target', mode, player: others[Math.floor(this.rnd.random() * others.length)] });
+    } else this.conn.send({ t: 'target', mode });
   }
 
   private onGarbage(m: ServerMsgOf<'garbage'>) {
@@ -235,7 +273,7 @@ export class BotClient {
     const cells = decodeCells(board.cells);
     if (!cells) return;
     if (this.cur?.round !== snap.round) {
-      this.cur = { round: snap.round, startedAt: snap.startAt, attackSent: 0, attacks: 0, garbageReceived: 0, garbageMsgs: 0, duplicates: 0, pieces: board.pieces, diedAt: null, standings: null, winner: undefined };
+      this.cur = { round: snap.round, startedAt: snap.startAt, attackSent: 0, attacks: 0, garbageReceived: 0, garbageMsgs: 0, duplicates: 0, pieces: board.pieces, gross: 0, cancelled: 0, garbageIn: 0, diedAt: null, standings: null, winner: undefined };
       this.rounds.set(snap.round, this.cur);
     }
     this.startAt = snap.startAt;
@@ -290,6 +328,9 @@ export class BotClient {
     for (const e of events) {
       if (e.t === 'lock') {
         log.pieces++;
+        log.gross += e.info.attack;
+        log.cancelled += e.info.cancelled;
+        log.garbageIn += e.info.garbageIn;
         const sent = e.info.sent;
         if (sent > 0) {
           this.conn.send({ t: 'attack', lines: sent, seq: ++this.seq });

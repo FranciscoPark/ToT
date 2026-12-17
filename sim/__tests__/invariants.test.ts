@@ -3,7 +3,7 @@ import type { BotClient, RoundLog } from '../botClient.ts';
 import type { MatchConfig, MatchResult } from '../harness.ts';
 import { checkInvariants, type DeliveryTap } from '../invariants.ts';
 
-const log = (round: number, o: Partial<RoundLog> = {}): RoundLog => ({ round, startedAt: 0, attackSent: 0, attacks: 0, garbageReceived: 0, garbageMsgs: 0, duplicates: 0, pieces: 0, diedAt: null, standings: null, winner: undefined, ...o });
+const log = (round: number, o: Partial<RoundLog> = {}): RoundLog => ({ round, startedAt: 0, attackSent: 0, attacks: 0, garbageReceived: 0, garbageMsgs: 0, duplicates: 0, pieces: 0, gross: 0, cancelled: 0, garbageIn: 0, diedAt: null, standings: null, winner: undefined, ...o });
 
 function fakeBot(name: string, id: string, logs: RoundLog[], extra: Partial<Record<string, unknown>> = {}): BotClient {
   return { name, me: id, rounds: new Map(logs.map((l) => [l.round, l])), errors: [], matchEnds: 1, matchWinner: 'a', wins: { a: 1, b: 0 }, conn: { state: { status: 'connected' } }, ...extra } as unknown as BotClient;
@@ -18,8 +18,8 @@ const standings = [
 const result = (o: Partial<MatchResult> = {}): MatchResult => ({
   seed: 1,
   players: [
-    { name: 'a', skill: 'mid', pps: 1, halfSend: false, halfReceive: false, seat: 0, roundWins: 1, matchWinner: true, sent: 3, survivedMs: 1000, garbageReceived: 0, attackSent: 3 },
-    { name: 'b', skill: 'mid', pps: 1, halfSend: false, halfReceive: false, seat: 1, roundWins: 0, matchWinner: false, sent: 0, survivedMs: 800, garbageReceived: 3, attackSent: 0 },
+    { name: 'a', skill: 'mid', pps: 1, halfSend: false, halfReceive: false, sendMult: 1, recvMult: 1, seat: 0, roundWins: 1, matchWinner: true, sent: 3, survivedMs: 1000, garbageReceived: 0, attackSent: 3, gross: 3, cancelled: 0, garbageIn: 0, target: 'random' },
+    { name: 'b', skill: 'mid', pps: 1, halfSend: false, halfReceive: false, sendMult: 1, recvMult: 1, seat: 1, roundWins: 0, matchWinner: false, sent: 0, survivedMs: 800, garbageReceived: 3, attackSent: 0, gross: 0, cancelled: 0, garbageIn: 3, target: 'random' },
   ],
   rounds: [{ round: 1, lengthMs: 1000, winner: 'a', standings: [{ name: 'a', place: 1, sent: 3, survivedMs: 1000 }, { name: 'b', place: 2, sent: 0, survivedMs: 800 }] }],
   matchMs: 1000,
