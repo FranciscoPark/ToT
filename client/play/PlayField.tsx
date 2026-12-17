@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { type GameState, type GarbageBatch, NEXT_COUNT, type TargetMode, suddenDeathStage, COLS, cellsOf, decodeBoard, ghostOf } from '../../shared/index.ts';
+import { type GameState, type GarbageBatch, NEXT_COUNT, type TargetMode, suddenDeathStage, COLS, cellsOf, decodeBoard, encodeBoard, ghostOf } from '../../shared/index.ts';
 import { navigate } from '../app/router.ts';
 import { useI18n } from '../i18n/index.ts';
 import { loadHandling, TARGET_KEYS } from '../settings/handling.ts';
@@ -88,6 +88,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       }
     }
 
+    let garbageIn = 0;
     let stats: PracticeStats = { lines: 0, pieces: 0, ms: 0 };
     const loop = new PlayLoop({
       game: { seed, tspinBonus, softDropFactor: handling.sdf },
@@ -109,6 +110,8 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
             if (e.info.lines >= 4 || e.info.perfectClear) effects.push({ kind: 'flash', at: now, ms: 300, strength: 0.25 });
           }
         }
+        for (const e of events) if (e.t === 'lock') garbageIn += e.info.garbageIn;
+        root.dataset.garbageIn = String(garbageIn);
         stats = { lines: after.stats.lines, pieces: after.stats.pieces, ms: after.lastMs };
       },
     });
@@ -120,6 +123,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     let lastNextKey = '';
     let lastPublished = { pending: -1, stage: -1, dead: false, at: 0 };
     let finished = false;
+    let lastBoardPieces = -1;
     let raf = 0;
 
     const sizeCanvases = () => {
@@ -172,6 +176,16 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       root.dataset.pieces = String(loop.state.stats.pieces);
       root.dataset.dead = String(loop.dead);
       root.dataset.x = String(loop.state.active?.x ?? -1);
+      root.dataset.y = String(loop.state.active?.y ?? -1);
+      root.dataset.pending = String(loop.pending);
+      root.dataset.sent = String(loop.state.stats.sent);
+      root.dataset.received = String(loop.state.stats.received);
+      root.dataset.elapsed = String(Math.round(Math.max(0, elapsed)));
+      root.dataset.seed = String(seed);
+      if (loop.state.stats.pieces !== lastBoardPieces || loop.dead) {
+        lastBoardPieces = loop.state.stats.pieces;
+        root.dataset.board = encodeBoard(loop.state.matrix);
+      }
       if (mode !== 'versus') return;
       const pending = loop.pending;
       const stage = suddenDeathStage(Math.max(0, elapsed));

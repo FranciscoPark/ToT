@@ -1,0 +1,133 @@
+// Connection stability in a running round: a dropped socket restored inside the 10 s grace (keeps playing, garbage
+// sent = garbage received), restored after it (out for the round, back next round), reload mid-round resumes, the
+// host's tab closing moves the host badge, and a frozen (background-like) tab catches up instead of stalling.
+import { assert, done, screenshot, test } from './lib.mjs';
+import {
+  blockSocket,
+  Bot,
+  createRoom,
+  cutSocket,
+  dieFast,
+  ds,
+  dsNum,
+  joinRoom,
+  readyAndStart,
+  searchAttack,
+  setup,
+  setWins,
+  sleep,
+  waitDs,
+  waitPlaying,
+  waitResult,
+} from './versus-helpers.mjs';
+
+const { app, problems, newPlayer } = await setup();
+
+/** A fresh room of `n` players that is already playing. */
+async function startRoom(names, wins) {
+  const ps = [];
+  for (const n of names) ps.push(await newPlayer(n));
+  const code = await createRoom(ps[0], app);
+  for (const p of ps.slice(1)) await joinRoom(p, app, code);
+  await ps[0].page.waitForFunction((k) => document.querySelectorAll('[data-testid="seat"]').length === k, names.length);
+  await setWins(ps[0], wins);
+  await readyAndStart(ps[0], ps);
+  for (const p of ps) await waitPlaying(p);
+  return ps;
+}
+
+await test('socket dropped for 3 s inside the grace: keeps playing, sent garbage = received garbage', async () => {
+  const [a, b] = await startRoom(['Atk', 'Def'], 2);
+  const botA = await Bot.attach(a);
+  await blockSocket(b, true);
+  await cutSocket(b);
+  // While Def is offline Atk sends two attacks; the reliable channel must hold them for Def.
+  const first = searchAttack(botA.g, 1, { maxDepth: 8 });
+  assert(first, 'plan');
+  await botA.playPath(first.path);
+  const second = searchAttack(botA.g, 1, { maxDepth: 8 });
+  await botA.playPath(second.path);
+  await sleep(2500);
+  await blockSocket(b, false);
+  const sent = await dsNum(a, 'sent');
+  assert(sent >= 2, `Atk sent ${sent}`);
+  await waitDs(b, 'received', (v) => Number(v) >= 1, 8000);
+  await b.page.waitForFunction(([sel, n]) => Number(document.querySelector(sel).dataset.received) === n, ['[data-testid="playfield"]', sent], { timeout: 8000 });
+  await sleep(1500); // a duplicate would arrive late
+  assert((await dsNum(b, 'received')) === sent, `Def received ${await ds(b, 'received')}, Atk sent ${sent}`);
+  // Def is alive and its keys still work.
+  const pieces = await dsNum(b, 'pieces');
+  await b.page.keyboard.press('Space');
+  await waitDs(b, 'pieces', (v) => Number(v) === pieces + 1, 3000);
+  assert((await ds(b, 'dead')) === 'false', 'Def still alive');
+  await screenshot(b.page, 'versus-stability-resumed');
+});
+
+await test('socket down for 13 s: out for the round, back in the next round', async () => {
+  const [a, b] = await startRoom(['Stay', 'Gone'], 2);
+  await blockSocket(b, true);
+  await cutSocket(b);
+  await waitResult(a, 25000); // the server drops Gone after 10 s: Stay wins the round
+  await blockSocket(b, false);
+  await a.page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.pieces === '0' && !document.querySelector('[data-testid="round-result"]'), null, { timeout: 20000 });
+  await waitPlaying(a);
+  await waitPlaying(b, 20000); // Gone gets a fresh board in round 2
+  assert((await ds(b, 'dead')) === 'false', 'Gone plays round 2');
+});
+
+await test('reload mid-round resumes the same board', async () => {
+  const [a, b] = await startRoom(['Re', 'Load'], 2);
+  const bot = await Bot.attach(a);
+  const plan = searchAttack(bot.g, 1, { maxDepth: 8 });
+  await bot.playPath(plan.path.slice(0, 3));
+  const board = await ds(a, 'board');
+  const pieces = await dsNum(a, 'pieces');
+  await a.page.reload();
+  await waitPlaying(a, 20000);
+  await waitDs(a, 'board', (v) => v !== undefined, 5000);
+  assert((await ds(a, 'board')) === board, 'same board after reload');
+  assert((await dsNum(a, 'pieces')) === pieces, 'same piece count');
+  await a.page.keyboard.press('Space');
+  await waitDs(a, 'pieces', (v) => Number(v) === pieces + 1, 3000);
+  assert((await ds(b, 'dead')) === 'false', 'opponent unaffected');
+});
+
+await test('host closes the tab: others keep playing and the host badge moves', async () => {
+  const [h, second, third] = await startRoom(['Host', 'Second', 'Third'], 1);
+  await h.page.close();
+  await sleep(500);
+  assert((await ds(second, 'dead')) === 'false' && (await ds(third, 'dead')) === 'false', 'round continues');
+  // After the grace the host is out; end the round so the room returns to the lobby, then check the badge.
+  await sleep(10500);
+  await dieFast(third);
+  await second.page.waitForSelector('[data-testid="results"]', { timeout: 20000 });
+  // Back in the lobby (everyone left presses "play again", or the room returns by itself after 15 s).
+  await second.page.waitForSelector('[data-testid="room"]', { timeout: 30000 });
+  const hostName = await second.page.locator('[data-testid="seat"][data-host="true"]').first().getAttribute('data-name');
+  assert(hostName === 'Second', `host is ${hostName}, expected the earliest remaining joiner`);
+});
+
+await test('a frozen tab (like a throttled background tab) catches up when it returns', async () => {
+  const [a, b] = await startRoom(['Front', 'Back'], 2);
+  const cdp = await b.context.newCDPSession(b.page);
+  const y0 = await dsNum(b, 'y');
+  const t0 = await dsNum(b, 'elapsed');
+  await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+  await sleep(6000);
+  await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+  await waitDs(b, 'elapsed', (v) => Number(v) > 0, 5000);
+  await sleep(500);
+  const t1 = await dsNum(b, 'elapsed');
+  const y1 = await dsNum(b, 'y');
+  const pieces = await dsNum(b, 'pieces');
+  assert(t1 - t0 >= 6000, `clock kept running: ${t1 - t0} ms`);
+  // 6 s at level 1 is ~6 rows of gravity: either the piece is that much lower or it already landed (new piece).
+  assert(y1 <= y0 - 5 || pieces > 0, `board advanced (y ${y0} -> ${y1}, pieces ${pieces})`);
+  assert((await ds(a, 'dead')) === 'false', 'other player unaffected');
+});
+
+await test('no console or page errors', async () => {
+  assert(problems.length === 0, problems.join('\n'));
+});
+
+await done();
