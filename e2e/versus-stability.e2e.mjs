@@ -51,8 +51,8 @@ await test('socket dropped for 3 s inside the grace: keeps playing, sent garbage
   await blockSocket(b, false);
   const sent = await dsNum(a, 'sent');
   assert(sent >= 2, `Atk sent ${sent}`);
-  await waitDs(b, 'received', (v) => Number(v) >= 1, 8000);
-  await b.page.waitForFunction(([sel, n]) => Number(document.querySelector(sel).dataset.received) === n, ['[data-testid="playfield"]', sent], { timeout: 8000 });
+  await waitDs(b, 'received', (v) => Number(v) >= 1, 20000);
+  await b.page.waitForFunction(([sel, n]) => Number(document.querySelector(sel).dataset.received) === n, ['[data-testid="playfield"]', sent], { timeout: 20000 });
   await sleep(1500); // a duplicate would arrive late
   assert((await dsNum(b, 'received')) === sent, `Def received ${await ds(b, 'received')}, Atk sent ${sent}`);
   // Def is alive and its keys still work.
@@ -69,19 +69,19 @@ await test('socket down for 13 s: out of the round only, the seat is held, back 
   const [a, b, gone] = await startRoom(['Stay', 'Other', 'Gone'], 2);
   await blockSocket(gone, true);
   await cutSocket(gone);
-  await sleep(11500);
-  // Past the grace: the banner says the seat is held, no rejoin panel.
-  const banner = await gone.page.locator('.conn-banner').first().innerText();
-  assert(/자리|seat/i.test(banner), `banner: ${banner}`);
+  // Wait for the facts, not a clock: the server has put Gone out (the others see its KO) and Gone's banner says the
+  // seat is held. On a slow machine this just takes longer.
+  await a.page.waitForSelector('[data-testid="opp-Gone"] [data-testid="opp-out"]', { timeout: 40000 });
+  await gone.page.waitForFunction(() => /자리|seat/i.test(document.querySelector('.conn-banner')?.textContent ?? ''), null, { timeout: 40000 });
   assert((await gone.page.locator('[data-testid="lost-panel"]').count()) === 0, 'no rejoin panel while the seat is held');
   await blockSocket(gone, false);
-  await gone.page.waitForFunction(() => !document.querySelector('.conn-banner'), null, { timeout: 15000 });
+  await gone.page.waitForFunction(() => !document.querySelector('.conn-banner'), null, { timeout: 30000 });
   assert((await gone.page.locator('[data-testid="lost-panel"]').count()) === 0, 'never lost');
   assert((await ds(a, 'dead')) === 'false' && (await ds(b, 'dead')) === 'false', 'the others kept playing');
   await dieFast(b); // Stay wins the round; Gone watched the rest of it from its own seat
-  await waitResult(a, 20000);
-  await a.page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.pieces === '0' && !document.querySelector('[data-testid="round-result"]'), null, { timeout: 20000 });
-  await waitPlaying(gone, 20000);
+  await waitResult(a, 40000);
+  await a.page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.pieces === '0' && !document.querySelector('[data-testid="round-result"]'), null, { timeout: 40000 });
+  await waitPlaying(gone, 40000);
   assert((await ds(gone, 'dead')) === 'false' && (await ds(gone, 'pieces')) === '0', 'Gone plays round 2 on a fresh board');
   await screenshot(gone.page, 'versus-stability-held-seat');
 });
@@ -108,13 +108,11 @@ await test('host closes the tab: others keep playing and the host badge moves', 
   await h.page.close();
   await sleep(500);
   assert((await ds(second, 'dead')) === 'false' && (await ds(third, 'dead')) === 'false', 'round continues');
-  // After the grace the host is out; end the round so the room returns to the lobby, then check the badge.
-  await sleep(10500);
+  // Third tops out now; the round ends when the host's 10 s grace runs out (no fixed sleep: the server decides).
   await dieFast(third);
-  await second.page.waitForSelector('[data-testid="results"]', { timeout: 20000 });
-  // Back in the lobby (everyone left presses "play again", or the room returns by itself after 15 s).
-  await second.page.waitForSelector('[data-testid="room"]', { timeout: 30000 });
-  const hostName = await second.page.locator('[data-testid="seat"][data-host="true"]').first().getAttribute('data-name');
+  await second.page.waitForSelector('[data-testid="results"]', { timeout: 60000 });
+  // The results table marks the host (the room would only go back to the lobby 15 s later).
+  const hostName = await second.page.locator('[data-testid="result-row"]:has(.badge.host)').first().getAttribute('data-name');
   assert(hostName === 'Second', `host is ${hostName}, expected the earliest remaining joiner`);
 });
 

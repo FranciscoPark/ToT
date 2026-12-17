@@ -7,14 +7,22 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { browserSocket } from '../client/net/connection.ts';
 import { wsTransport } from '../server/app.ts';
 import { Bot, checkBooks, seeded, server } from '../server/__tests__/rooms-harness.ts';
-import { MAX_MESSAGE_BYTES, PROTOCOL_VERSION, realClock, RECONNECT_GRACE_MS, WS_PATH } from '../shared/index.ts';
+import { MAX_MESSAGE_BYTES, PROTOCOL_VERSION, realClock, WS_PATH } from '../shared/index.ts';
 import { assert, done, onExit, test } from './lib.mjs';
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const listen = (server) => new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server.address().port)));
 
 // --- The game server (real clock), with a wiretap on the room service (rooms-harness.ts) ------------------------
-const { hub, registry, tap, logs } = server({ clock: realClock, seed: 11 });
+// Short phase lengths: the tests bound the work (attack budgets, explicit round ends), not the time, so a slow or busy
+// machine only makes them slower, never wrong. The rule numbers are covered on fake time in server/__tests__.
+// Long enough that a socket dropped for 1 s is surely back inside it (reconnect backoff + proxy latency + load).
+const GRACE_MS = 8000;
+const { hub, registry, tap, logs } = server({
+  clock: realClock,
+  seed: 11,
+  timings: { countdownMs: 400, roundResultMs: 400, settleMs: 100, graceMs: GRACE_MS, matchEndMs: 3000, lobbyHoldMs: 10_000, emptyRoomMs: 3000 },
+});
 const http = createServer();
 const wss = new WebSocketServer({ server: http, path: WS_PATH, maxPayload: MAX_MESSAGE_BYTES * 2 });
 wss.on('connection', (ws) => hub.connect(wsTransport(ws)));
@@ -75,28 +83,60 @@ onExit(() => {
 const url = `ws://127.0.0.1:${proxyPort}`;
 
 // --- Scripted players over real sockets -----------------------------------------------------------------------
+const BUDGET = 8;
+/** A scripted player: BUDGET attacks per round, then it waits (alive); the test decides who tops out. */
 function newBot(name, opts = {}) {
-  return new Bot(null, realClock, name, { random: rnd, connect: () => browserSocket(url), attackEveryMs: 300, dieAfterMs: [2500, 7000], rematch: false, ...opts });
+  return new Bot(null, realClock, name, { random: rnd, connect: () => browserSocket(url), attackEveryMs: 150, attackBudget: BUDGET, dieAfterMs: [1e9, 1e9], rematch: false, ...opts });
 }
 
-async function openRoom(i, winsToMatch = 1) {
-  const host = newBot(`H${i}`);
+/** End the round on purpose: everyone but `winner` tops out (no draws, no timing races). A reliable message, so a
+ * player that is reconnecting right now sends it on resume. */
+function endRound(bots, winner) {
+  for (const b of bots) if (b !== winner && b.alive) b.send({ t: 'dead', at: 1 });
+}
+
+/**
+ * Play every room to its match end: once a round is under way and every player has spent its budget, one alive,
+ * connected player is kept and the rest top out. Repeats if a round still ends without a winner (say the kept one
+ * lapsed meanwhile), so it ends on work done, never on a clock.
+ */
+async function playToEnd(rooms, what, ms = 120_000) {
+  const ended = new Map();
+  await waitFor(() => {
+    for (const r of rooms) {
+      if (r.bots.some((b) => b.matchEnds > 0)) continue;
+      const round = Math.max(...r.bots.map((b) => b.round));
+      if (ended.get(r) === round || !r.bots.every((b) => b.round === round && b.budgetDone)) continue;
+      const keep = r.bots.find((b) => b.alive && b.conn.state.status === 'connected');
+      if (!keep) continue;
+      endRound(r.bots, keep);
+      ended.set(r, round);
+    }
+    return rooms.every((r) => r.bots.every((b) => b.matchEnds > 0));
+  }, ms, what).catch((e) => {
+    const stuck = rooms.filter((r) => !r.bots.every((b) => b.matchEnds > 0));
+    const show = (r) => ({ phase: r.bots[0].room?.phase, ended: ended.get(r), bots: r.bots.map((b) => [b.round, b.budgetDone, b.alive, b.conn.state.status, b.matchEnds, b.roundEnds]) });
+    throw new Error(`${e.message}: ${JSON.stringify(stuck.map(show))}`);
+  });
+}
+
+async function openRoom(i, winsToMatch = 1, botOpts = {}) {
+  const host = newBot(`H${i}`, botOpts);
   host.conn.create(`H${i}`);
-  for (let t = 0; t < 100 && !host.room; t++) await sleep(50);
-  assert(host.room, `room ${i} created`);
+  await waitFor(() => host.room, 30_000, `room ${i} created`);
   host.send({ t: 'settings', settings: { winsToMatch } });
   const bots = [host];
   for (let k = 1; k < 6; k++) {
-    const b = newBot(`B${k}`);
+    const b = newBot(`B${k}`, botOpts);
     b.conn.join(host.room.code, `B${k}`);
     bots.push(b);
   }
-  for (let t = 0; t < 100 && !bots.every((b) => b.me?.ready); t++) await sleep(50);
-  assert(bots.every((b) => b.me?.ready), `room ${i}: everyone ready`);
+  await waitFor(() => bots.every((b) => b.me?.ready), 30_000, `room ${i}: everyone ready`);
   host.send({ t: 'start' });
   return { host, bots, code: host.room.code };
 }
 
+// Generous limits: they only catch a hang; normal runs finish in a fraction (work is bounded, not time).
 const waitFor = async (cond, ms, what) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -112,7 +152,8 @@ const ROOMS = 12;
 const report = {};
 
 await test(`${ROOMS} rooms x 6 players over real sockets with latency, jitter and random socket kills`, async () => {
-  const rooms = await Promise.all(Array.from({ length: ROOMS }, (_, i) => openRoom(i)));
+  // A bigger budget here: about 6 s of attacks per player while a socket is killed every 100 ms.
+  const rooms = await Promise.all(Array.from({ length: ROOMS }, (_, i) => openRoom(i, 1, { attackBudget: 30 })));
   assert(registry.roomCount === ROOMS, `rooms: ${registry.roomCount}`);
   let kills = 0;
   const killer = setInterval(() => {
@@ -120,24 +161,22 @@ await test(`${ROOMS} rooms x 6 players over real sockets with latency, jitter an
     if (list.length === 0) return;
     list[Math.floor(rnd() * list.length)].kill();
     kills++;
-  }, 250);
+  }, 100);
+  const t0 = Date.now();
   try {
-    const t0 = Date.now();
-    const endedAt = new Map();
-    await waitFor(() => {
-      for (const r of rooms) if (!endedAt.has(r.code) && r.bots.some((b) => b.matchEnds > 0)) endedAt.set(r.code, Date.now() - t0);
-      return rooms.every((r) => r.bots.every((b) => b.matchEnds > 0));
-    }, 150_000, 'every match to end');
-    report.matchEndMs = [...endedAt.values()].sort((a, b) => a - b);
-    report.roundsPerRoom = rooms.map((r) => r.bots[0].roundEnds);
-    report.draws = rooms.reduce((n, r) => n + r.bots[0].of('roundEnd').filter((e) => e.winner === null).length, 0);
+    // The work: every player spends its attack budget while sockets die around it.
+    await waitFor(() => rooms.every((r) => r.bots.every((b) => b.budgetDone)), 120_000, 'every attack budget spent');
   } finally {
     clearInterval(killer);
   }
+  report.workMs = Date.now() - t0;
+  // Then each room ends on purpose.
+  await playToEnd(rooms, 'every match to end');
+  report.matchMs = Date.now() - t0;
   const everyone = rooms.flatMap((r) => r.bots);
   for (const b of everyone) b.halt();
-  await waitFor(() => everyone.every((b) => b.conn.state.status === 'connected'), 15_000, 'everyone reconnected');
-  await sleep(3000);
+  await waitFor(() => everyone.every((b) => b.conn.state.status === 'connected'), 30_000, 'everyone reconnected');
+  await sleep(1500); // resends settle (RESEND_MS 1 s)
   const b = books(everyone);
   const t = registry.totals();
   for (const r of rooms) {
@@ -169,7 +208,7 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
   await until(() => x.of('start').length >= 2 && x.room?.phase === 'playing', 'round 2 playing');
   const xId = x.id;
   x.goOffline();
-  await sleep(3000);
+  await sleep(1000);
   x.goOnline();
   await until(() => x.conn.state.status === 'connected', 'x back inside the grace');
   assert(x.id === xId && x.of('welcome').at(-1).resumed, 'same seat');
@@ -177,8 +216,9 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
   // x drops past the grace; the host drops and never comes back.
   x.goOffline();
   host.goOffline();
-  await sleep(RECONNECT_GRACE_MS + 1500);
-  assert(y.of('dead').some((d) => d.player === xId), 'x out for this round');
+  const droppedAt = Date.now();
+  await until(() => y.of('dead').some((d) => d.player === xId) && y.room.hostId !== host.id, 'x out for this round and the host role moved');
+  assert(Date.now() - droppedAt >= GRACE_MS - 200, `not before the grace (${Date.now() - droppedAt} ms)`);
   const held = y.room.players.find((p) => p.id === xId);
   assert(held && !held.connected && held.wins === 1, `x seat and wins held: ${JSON.stringify(held)}`);
   assert(y.room.hostId !== host.id, 'host role moved at the grace');
@@ -204,7 +244,7 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
 });
 
 await test('malformed flood from raw sockets never crashes the server or reaches a room', async () => {
-  const { bots } = await openRoom('F');
+  const { bots, host } = await openRoom('F', 1, { attackBudget: 30 });
   const raws = await Promise.all(
     Array.from({ length: 8 }, () => new Promise((ok) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}${WS_PATH}`);
@@ -234,12 +274,15 @@ await test('malformed flood from raw sockets never crashes the server or reaches
     }
   }, 20);
   try {
-    await waitFor(() => bots.every((b) => b.matchEnds > 0), 40_000, 'the match under the flood to end');
+    // The work under the flood: a whole round of attacks, then the round is ended on purpose.
+    await playToEnd([{ bots, host }], 'the match under the flood to end');
+    // While the flood still runs: no room was made by it, nothing threw.
+    assert(registry.roomCount === 1, `rooms during the flood: ${registry.roomCount}`);
   } finally {
     clearInterval(flood);
   }
   for (const b of bots) b.halt();
-  await sleep(2500);
+  await sleep(1500);
   books(bots);
   // A tokenless "create" with a bad version or empty names never made a room.
   assert(registry.roomCount === 1, `rooms: ${registry.roomCount}`);
