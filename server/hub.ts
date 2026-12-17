@@ -59,6 +59,9 @@ export interface RoomService {
   disconnected(s: Session): void;
 }
 
+/** How long a replaced socket stays open so its `replaced` error is delivered. */
+const REPLACED_CLOSE_MS = 50;
+
 export interface HubOptions {
   rooms: RoomService;
   clock?: Clock;
@@ -112,7 +115,8 @@ class SessionImpl implements Session {
 
   error(code: ErrorCode, detail?: string) {
     const msg: ServerMsg = { t: 'error', code, ...(detail && { detail }) };
-    if (this.welcomed) this.send(msg);
+    // Not on the stream while it is detached: a resume the room refuses (before welcome) must still be heard.
+    if (this.welcomed && this.channel.attached) this.send(msg);
     else this.transport?.send(JSON.stringify({ m: msg }));
   }
 }
@@ -223,7 +227,8 @@ export class Hub {
         old.send(JSON.stringify({ m: { t: 'error', code: 'replaced' } satisfies ServerMsg }));
         const oldLink = this.links.get(old);
         if (oldLink) oldLink.session = null;
-        old.close();
+        // Let the error go out first: closing at once drops frames still in flight.
+        this.clock.setTimeout(() => old.close(), REPLACED_CLOSE_MS);
       }
       s.channel.detach();
       s.transport = t;

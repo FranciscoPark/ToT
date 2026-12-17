@@ -67,7 +67,7 @@ export function createMemoryLink(faults: LinkFaults = {}, clock: Clock = realClo
   let delivered = 0;
   const pending = new Set<unknown>();
 
-  function end(): Transport & { deliver(d: string): void; fireClose(): void; lastAt: number } {
+  function end(side: 'a' | 'b'): Transport & { deliver(d: string): void; fireClose(): void; lastAt: number } {
     const msgCbs: ((d: string) => void)[] = [];
     const closeCbs: (() => void)[] = [];
     let closed = false;
@@ -79,7 +79,8 @@ export function createMemoryLink(faults: LinkFaults = {}, clock: Clock = realClo
       send(data: string) {
         if (!open) return;
         if (dropRate > 0 && random() < dropRate) return;
-        const peer = this === a ? b : a;
+        // By side, not `this`: callers may pass `t.send` around unbound.
+        const peer = side === 'a' ? b : a;
         let at = clock.now() + latencyMs + (jitterMs > 0 ? random() * jitterMs : 0);
         if (ordered) at = Math.max(at, peer.lastAt);
         peer.lastAt = at;
@@ -111,8 +112,8 @@ export function createMemoryLink(faults: LinkFaults = {}, clock: Clock = realClo
     };
   }
 
-  const a = end();
-  const b = end();
+  const a = end('a');
+  const b = end('b');
   function cut() {
     if (!open) return;
     open = false;

@@ -100,7 +100,7 @@ export async function startHost(opts: HostOptions = {}): Promise<Host> {
   });
   let hub!: Hub;
   hub = new Hub({ rooms: createRoomService(() => hub, log), lanUrls: opts.lanUrls, log });
-  const wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: MAX_MESSAGE_BYTES });
+  const wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: MAX_MESSAGE_BYTES * 2 });
   wss.on('connection', (ws) => hub.connect(wsTransport(ws)));
   await new Promise<void>((ok, fail) => {
     server.once('error', fail);

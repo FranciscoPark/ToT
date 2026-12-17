@@ -1,0 +1,420 @@
+import { describe, expect, it } from 'vitest';
+import { Hub, type RoomService, type Session } from '../../../server/hub.ts';
+import { createRoomService } from '../../../server/rooms/index.ts';
+import {
+  type ClientMsg,
+  type Clock,
+  createMemoryLink,
+  HEARTBEAT_TIMEOUT_MS,
+  type LinkFaults,
+  type MemoryLink,
+  nextRandom,
+  RECONNECT_BACKOFF_MS,
+  RECONNECT_GRACE_MS,
+  type RoomView,
+  type ServerMsg,
+  toSeed,
+  type Transport,
+} from '../../../shared/index.ts';
+import { type ConnState, Connection } from '../connection.ts';
+
+/*
+ * The client Connection against a real Hub and the stub rooms, over memory links on fake time. Every connect()
+ * makes a fresh link and hands its server end to the hub, like a new WebSocket would.
+ */
+
+function fakeClock(): Clock & { advance(ms: number): void } {
+  let now = 1_000_000;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; id: number; fn: () => void }>();
+  return {
+    now: () => now,
+    setTimeout(fn: () => void, ms: number) {
+      const id = nextId++;
+      timers.set(id, { at: now + Math.max(0, ms), id, fn });
+      return id;
+    },
+    clearTimeout(h: unknown) {
+      timers.delete(h as number);
+    },
+    advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        let next: { at: number; id: number; fn: () => void } | null = null;
+        for (const t of timers.values()) if (t.at <= end && (!next || t.at < next.at || (t.at === next.at && t.id < next.id))) next = t;
+        if (!next) break;
+        timers.delete(next.id);
+        now = next.at;
+        next.fn();
+      }
+      now = end;
+    },
+  };
+}
+
+function fakeStorage() {
+  const m = new Map<string, string>();
+  return {
+    map: m,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  };
+}
+
+/** Hub + stub rooms, recording every message the room service handles, per player id. */
+function server(clock: Clock) {
+  let hub!: Hub;
+  const inner = createRoomService(() => hub, () => {});
+  const handled = new Map<string, ClientMsg[]>();
+  const sessions = new Map<string, Session>();
+  const rooms: RoomService = {
+    ...inner,
+    create: (s, m) => (sessions.set(s.id, s), inner.create(s, m)),
+    join: (s, m) => (sessions.set(s.id, s), inner.join(s, m)),
+    handle: (s, m) => {
+      if (!handled.has(s.id)) handled.set(s.id, []);
+      handled.get(s.id)!.push(m);
+      inner.handle(s, m);
+    },
+  };
+  hub = new Hub({ rooms, clock });
+  return { hub, handled, sessions };
+}
+
+/**
+ * A socket factory: each call is a new link wired into the hub. `down` makes new sockets fail (closed right
+ * away, like a refused connection); `deaf` makes the current socket stop hearing the server without closing.
+ */
+function network(hub: Hub, clock: Clock, faults: () => LinkFaults = () => ({ latencyMs: 10 })) {
+  const links: MemoryLink[] = [];
+  const connectAt: number[] = [];
+  const net = {
+    links,
+    connectAt,
+    down: false,
+    deaf: false,
+    get current() {
+      return links[links.length - 1];
+    },
+    connect: (): Transport => {
+      connectAt.push(clock.now());
+      const l = createMemoryLink(faults(), clock);
+      links.push(l);
+      if (net.down) {
+        clock.setTimeout(() => l.cut(), 1);
+        return l.a;
+      }
+      hub.connect(l.b);
+      net.deaf = false;
+      // Same transport, but incoming frames can be swallowed.
+      return {
+        send: (d) => l.a.send(d),
+        close: () => l.a.close(),
+        get isOpen() {
+          return l.a.isOpen;
+        },
+        onMessage: (cb) => l.a.onMessage((d) => !net.deaf && cb(d)),
+        onClose: (cb) => l.a.onClose(cb),
+      };
+    },
+  };
+  return net;
+}
+
+function setup(faults?: () => LinkFaults) {
+  const clock = fakeClock();
+  const srv = server(clock);
+  const net = network(srv.hub, clock, faults);
+  return { clock, ...srv, net };
+}
+
+function client(net: ReturnType<typeof network>, clock: Clock, storage = fakeStorage()) {
+  let link: MemoryLink | null = null;
+  const conn = new Connection({
+    connect: () => {
+      const t = net.connect();
+      link = net.current;
+      return t;
+    },
+    storage,
+    clock,
+  });
+  const got: ServerMsg[] = [];
+  const states: ConnState[] = [];
+  conn.onAny((m) => got.push(m));
+  conn.onState((s) => states.push({ ...s }));
+  const lastRoom = (): RoomView | undefined => {
+    for (let i = got.length - 1; i >= 0; i--) {
+      const m = got[i];
+      if (m.t === 'room' || m.t === 'welcome') return m.room;
+    }
+    return undefined;
+  };
+  const welcomes = () => got.filter((m) => m.t === 'welcome');
+  return {
+    conn,
+    got,
+    states,
+    storage,
+    lastRoom,
+    welcomes,
+    /** This client's current link. */
+    get link() {
+      return link;
+    },
+  };
+}
+
+describe('Connection', () => {
+  it('create -> connected; welcome, room and pong reach on()/onAny(); token saved', () => {
+    const { clock, net } = setup();
+    const c = client(net, clock);
+    const welcomes: string[] = [];
+    c.conn.on('welcome', (m) => welcomes.push(m.you));
+    expect(c.conn.state.status).toBe('idle');
+    c.conn.create('Ann');
+    expect(c.conn.state.status).toBe('connecting');
+    clock.advance(100);
+    expect(c.conn.state).toMatchObject({ status: 'connected', deadline: null });
+    expect(welcomes).toHaveLength(1);
+    expect(c.got[0].t).toBe('welcome');
+    // The ping sent on welcome came back: 2 x 10 ms latency.
+    expect(c.got.some((m) => m.t === 'pong')).toBe(true);
+    expect(c.conn.state.rttMs).toBe(20);
+    expect(c.conn.clockSync.synced).toBe(true);
+    expect(c.conn.serverNow()).toBe(clock.now());
+    const saved = JSON.parse(c.storage.map.get('tot.session')!);
+    expect(saved).toMatchObject({ name: 'Ann', code: c.lastRoom()!.code });
+    expect(c.conn.savedSession).toEqual({ code: saved.code, name: 'Ann' });
+    expect(c.states.map((s) => s.status)).toEqual(['connecting', 'connected', 'connected']);
+  });
+
+  it('join by code from a second client: both see two players', () => {
+    const { clock, net } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const b = client(net, clock);
+    b.conn.join(a.lastRoom()!.code, 'Bob');
+    clock.advance(100);
+    expect(b.conn.state.status).toBe('connected');
+    for (const c of [a, b]) expect(c.lastRoom()!.players.map((p) => p.name)).toEqual(['Ann', 'Bob']);
+  });
+
+  it('a cut -> reconnecting with a deadline, backoff, then resume of the same id', () => {
+    const { clock, net, hub } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const id = (a.welcomes()[0] as { you: string }).you;
+
+    net.down = true;
+    net.current.cut();
+    clock.advance(0);
+    const cutAt = clock.now();
+    expect(a.conn.state.status).toBe('reconnecting');
+    expect(a.conn.state.deadline).toBe(cutAt + RECONNECT_GRACE_MS);
+
+    // Refused connections retry with the backoff steps; the last one repeats.
+    clock.advance(6000);
+    // Each refused socket closes 1 ms after it is made, then the next wait starts.
+    const tries = net.connectAt.slice(1);
+    const gaps = tries.map((t, i) => t - (i === 0 ? cutAt : tries[i - 1] + 1));
+    expect(gaps.slice(0, 5)).toEqual([...RECONNECT_BACKOFF_MS, 2000]);
+    expect(a.conn.state.status).toBe('reconnecting');
+    expect(a.conn.state.deadline).toBe(cutAt + RECONNECT_GRACE_MS);
+
+    net.down = false;
+    clock.advance(2100);
+    expect(a.conn.state).toMatchObject({ status: 'connected', deadline: null });
+    const w = a.welcomes();
+    expect(w).toHaveLength(2);
+    expect(w[1]).toMatchObject({ you: id, resumed: true });
+    expect(a.got.filter((m) => m.t === 'resume')).toHaveLength(1);
+    expect(hub.sessionCount).toBe(1);
+
+    // The backoff starts again from the first step after a good connection.
+    const n = net.connectAt.length;
+    net.current.cut();
+    clock.advance(RECONNECT_BACKOFF_MS[0] + 50);
+    expect(net.connectAt.length).toBe(n + 1);
+    expect(net.connectAt[n] - net.connectAt[n - 1]).toBeGreaterThan(0);
+    expect(a.conn.state.status).toBe('connected');
+  });
+
+  it('down past the grace period -> lost; a first connect that fails -> lost', () => {
+    const { clock, net } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    net.down = true;
+    net.current.cut();
+    clock.advance(RECONNECT_GRACE_MS - 500);
+    expect(a.conn.state.status).toBe('reconnecting');
+    clock.advance(2500);
+    expect(a.conn.state.status).toBe('lost');
+
+    const b = client(net, clock);
+    b.conn.create('Bob');
+    clock.advance(10);
+    expect(b.conn.state.status).toBe('lost');
+    const n = net.connectAt.length;
+    clock.advance(10_000);
+    expect(net.connectAt.length - n).toBeLessThanOrEqual(5); // a's retries only
+  });
+
+  it('reliable messages sent while down (or lost in flight, or unacked) reach the server exactly once', () => {
+    const { clock, net, handled } = setup(() => ({ latencyMs: 30 }));
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(200);
+    const id = (a.welcomes()[0] as { you: string }).you;
+    const readies = () => (handled.get(id) ?? []).filter((m) => m.t === 'ready').map((m) => (m as { ready: boolean }).ready);
+
+    // Lost in flight.
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(10);
+    net.current.cut();
+    clock.advance(0);
+    // Sent while down; a latest-wins board is just dropped.
+    a.conn.send({ t: 'ready', ready: false });
+    a.conn.send({ t: 'board', cells: '', pending: 0, pieces: 0, hold: null });
+    expect(a.conn.state.status).toBe('reconnecting');
+    clock.advance(1000);
+    expect(a.conn.state.status).toBe('connected');
+    expect(readies()).toEqual([true, false]);
+
+    // Delivered, but the ack dies with the link: the replay is deduped by the server.
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(35);
+    expect(readies()).toEqual([true, false, true]);
+    net.current.cut();
+    clock.advance(2000);
+    expect(a.conn.state.status).toBe('connected');
+    expect(readies()).toEqual([true, false, true]);
+    expect(a.lastRoom()!.players[0].ready).toBe(true);
+    expect(handled.get(id)!.filter((m) => m.t === 'board')).toEqual([]);
+  });
+
+  it('a silent server is detected by the heartbeat and the client reconnects', () => {
+    const { clock, net } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const links = net.links.length;
+    net.deaf = true;
+    clock.advance(HEARTBEAT_TIMEOUT_MS + 1000);
+    expect(a.conn.state.status).toBe('reconnecting');
+    clock.advance(RECONNECT_BACKOFF_MS[0]);
+    expect(net.links.length).toBeGreaterThan(links);
+    clock.advance(1000);
+    expect(a.conn.state.status).toBe('connected');
+    expect(a.welcomes().at(-1)).toMatchObject({ resumed: true });
+  });
+
+  it('resume() after a reload uses the saved token; another tab with it takes the seat over', () => {
+    const { clock, net, hub } = setup();
+    const storage = fakeStorage();
+    const a = client(net, clock, storage);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const id = (a.welcomes()[0] as { you: string }).you;
+
+    const b = client(net, clock, storage);
+    expect(b.conn.savedSession).toMatchObject({ name: 'Ann' });
+    expect(b.conn.resume()).toBe(true);
+    clock.advance(200);
+    expect(b.conn.state.status).toBe('connected');
+    expect(b.welcomes()[0]).toMatchObject({ you: id, resumed: true });
+    expect(a.got.some((m) => m.t === 'error' && m.code === 'replaced')).toBe(true);
+    expect(a.conn.state.status).toBe('idle');
+    clock.advance(5000);
+    expect(a.welcomes()).toHaveLength(1);
+    expect(b.conn.state.status).toBe('connected');
+    expect(hub.sessionCount).toBe(1);
+  });
+
+  it('an unknown token -> lost and the saved session is cleared', () => {
+    const { clock, net } = setup();
+    const storage = fakeStorage();
+    storage.setItem('tot.session', JSON.stringify({ code: 'ABCD', token: 'stale', name: 'Ann' }));
+    const a = client(net, clock, storage);
+    expect(a.conn.resume()).toBe(true);
+    clock.advance(100);
+    expect(a.conn.state.status).toBe('lost');
+    expect(storage.map.has('tot.session')).toBe(false);
+    clock.advance(10_000);
+    expect(a.conn.state.status).toBe('lost');
+  });
+
+  it('leave -> idle, the server forgets the session', () => {
+    const { clock, net, hub } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    expect(hub.sessionCount).toBe(1);
+    a.conn.leave();
+    clock.advance(200);
+    expect(a.conn.state.status).toBe('idle');
+    expect(hub.sessionCount).toBe(0);
+    expect(a.conn.savedSession).toBeNull();
+  });
+
+  /*
+   * Six clients in one room over slow, jittery links, with random cuts. Each toggles ready at random; in the end
+   * the server saw every toggle exactly once in order, everyone is connected, and every client's room agrees.
+   */
+  for (const seed of [1, 7, 31]) {
+    it(`6-client soak with random cuts stays consistent (seed ${seed})`, () => {
+      let linkSeed = seed * 1000;
+      const { clock, net, handled, hub } = setup(() => ({ latencyMs: 20, jitterMs: 40, seed: ++linkSeed }));
+      let rng = toSeed(seed);
+      const rand = () => {
+        const r = nextRandom(rng);
+        rng = r.state;
+        return r.value;
+      };
+      const names = ['Ann', 'Bob', 'Cy', 'Dee', 'Eve', 'Fay'];
+      const cs = names.map(() => client(net, clock));
+      cs[0].conn.create(names[0]);
+      clock.advance(200);
+      const code = cs[0].lastRoom()!.code;
+      for (let i = 1; i < 6; i++) {
+        cs[i].conn.join(code, names[i]);
+        clock.advance(200);
+      }
+      const ids = cs.map((c) => (c.welcomes()[0] as { you: string }).you);
+      const sent: boolean[][] = names.map(() => []);
+      const ready = names.map(() => false);
+      let cuts = 0;
+      for (let step = 0; step < 3000; step++) {
+        const r = rand();
+        const i = Math.floor(rand() * 6);
+        if (r < 0.05) {
+          ready[i] = !ready[i];
+          sent[i].push(ready[i]);
+          cs[i].conn.send({ t: 'ready', ready: ready[i] });
+        } else if (r < 0.053 && cs[i].link?.a.isOpen) {
+          cs[i].link!.cut();
+          cuts++;
+        }
+        clock.advance(10);
+      }
+      clock.advance(10_000);
+      expect(cuts).toBeGreaterThan(3);
+      for (let i = 0; i < 6; i++) {
+        expect(cs[i].conn.state.status).toBe('connected');
+        const got = (handled.get(ids[i]) ?? []).filter((m) => m.t === 'ready').map((m) => (m as { ready: boolean }).ready);
+        expect(got).toEqual(sent[i]);
+      }
+      const views = cs.map((c) => JSON.stringify(c.lastRoom()));
+      for (const v of views) expect(v).toBe(views[0]);
+      const room = cs[0].lastRoom()!;
+      expect(room.players.map((p) => p.id)).toEqual(ids);
+      expect(room.players.map((p) => p.ready)).toEqual(ready);
+      expect(room.players.every((p) => p.connected)).toBe(true);
+      expect(hub.sessionCount).toBe(6);
+    });
+  }
+});
