@@ -15,8 +15,12 @@ import { useRoute } from './router.ts';
 export function App() {
   const route = useRoute();
   const phase = useStore((s) => s.room?.phase ?? null);
+  // DEV only: the styled shells without a server (/?shell=game, /?shell=room; docs/DESIGN.md).
+  const shell = import.meta.env.DEV ? new URLSearchParams(location.search).get('shell') : null;
   let screen;
-  if (phase === 'lobby') screen = <RoomScreen />;
+  if (shell === 'game') screen = <GameScreen />;
+  else if (shell === 'room') screen = <RoomScreen />;
+  else if (phase === 'lobby') screen = <RoomScreen />;
   else if (phase === 'countdown' || phase === 'playing' || phase === 'roundEnd') screen = <GameScreen />;
   else if (phase === 'matchEnd') screen = <ResultsScreen />;
   else if (route.name === 'practice') screen = <PracticeScreen />;

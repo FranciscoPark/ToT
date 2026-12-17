@@ -16,4 +16,10 @@ export const common = {
   'error.badMessage': 'Something went wrong.',
   'error.rateLimited': 'Slow down a little.',
   'error.replaced': 'This room was opened in another tab.',
+  'theme.label': 'Theme',
+  'theme.night': 'Night',
+  'theme.paper': 'Paper',
+  'theme.neon': 'Neon',
+  'lang.label': 'Language',
+  'shell.placeholder': 'Sample screen: not connected to a room',
 } as const;

@@ -1,5 +1,201 @@
-/* Design tokens: placeholder until the design pass (docs/DESIGN.md). */
+/* Hallmark · shape: app screen · genre: playful · theme: custom (owner's ids: night, paper, neon)
+ * paper: night #121823 / paper #e8ebef / neon #0d0b1c · accent: the T piece of each theme · display: system Korean sans 800 · body: system Korean sans
+ * signature: the own board, flat mosaic cells with a 1px seam · states: lobby, countdown, playing, round result, spectating, reconnecting
+ * axes: dark/grotesk-sans/warm · posture: full palette on the board, restrained chrome · contrast: pass · v2.0.0 */
+
+/*
+ * ToT design tokens (docs/DESIGN.md). Every colour, size, font and duration the client paints comes from here.
+ * The first block is the default theme (night) plus the theme-independent scales; [data-theme='paper'] and
+ * [data-theme='neon'] swap every colour token. client/theme/__tests__/themes.test.ts parses this file and checks
+ * contrast, so colour values stay hex or rgba() (canvas renderers read them with token('--piece-t'), and a canvas
+ * fillStyle takes both). Rules: lanes use these tokens only, never a literal colour, font or pixel layout.
+ */
 :root, [data-theme] {
-  --bg: #0e1116;
-  --fg: #e8ecf2;
+  color-scheme: dark;
+
+  /* Surfaces: page, raised panel, a second panel step, the board well and its empty cells. */
+  --bg: #121823;
+  --surface: #1a2130;
+  --surface-2: #232b3c;
+  --board: #0c1018;
+  --board-cell: #151b27;
+  --line: #2b3447;
+  /* A text field's edge and a secondary button's edge: 3:1 against the panel it sits on. */
+  --field-edge: #74819a;
+
+  /* Text. */
+  --text: #e8ecf3;
+  --muted: #9ba6ba;
+  /* Alias of --text for the play lane's canvas (client/play/render.ts reads --fg, --surface, --line). */
+  --fg: var(--text);
+
+  /* Signal: the accent is the T piece (the brand's own piece); primary action, selection, target outline. */
+  --accent: var(--piece-t);
+  --accent-hi: #f4d47c;
+  --accent-ink: #1d1606;
+  --focus: #f4d47c;
+  --target: var(--piece-t);
+  --ok: #8ad6a4;
+  --danger: #ff6f61;
+  --danger-ink: #2a0703;
+  --danger-surface: #3a1c22;
+  --danger-text: #ffd7d2;
+
+  /* Opponent boards are one colour: filled cells, and dimmed when the player is out. */
+  --opp-cell: #8f9ab0;
+  --opp-cell-out: #485165;
+  /* Incoming-attack arrow beside an opponent who targets me. */
+  --incoming: #ff6f61;
+
+  /* Garbage meter on the board edge: calm fill, then --danger above GARBAGE_DANGER lines. */
+  --meter-track: #1a2130;
+  --meter-fill: #b5bdcc;
+
+  /* Pieces: the original ToT set (docs/DESIGN.md "piece palette"). Hex only: canvas reads these. */
+  --piece-i: #f1ebdf;
+  --piece-o: #f97266;
+  --piece-t: #e4bc52;
+  --piece-s: #2e75cf;
+  --piece-z: #d7aee0;
+  --piece-j: #9d5b12;
+  --piece-l: #85d49d;
+  --garbage: #687280;
+  /* Ghost: a faint fill and a dashed-feel edge of the text colour, never the piece colour (reads on any piece). */
+  --ghost: rgba(232, 236, 243, 0.08);
+  --ghost-edge: rgba(232, 236, 243, 0.55);
+
+  /* Overlays (countdown, round result) and the one shadow the UI uses. */
+  --scrim: rgba(8, 11, 17, 0.78);
+  --shadow: rgba(3, 5, 9, 0.45);
+
+  /* Type: a system stack that carries Hangul on every desktop OS; no web font download. */
+  --font-body: 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI', system-ui, sans-serif;
+  --font-display: var(--font-body);
+  /* Codes and timers only (room code, elapsed time, rtt). */
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'D2Coding', monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.488rem;
+  --text-display: 4.3rem;
+  --weight-body: 400;
+  --weight-strong: 700;
+  --weight-display: 800;
+  --tracking-display: -0.02em;
+
+  /* Space, radii, lines. */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --radius-cell: 2px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --rule: 1px;
+  --edge: 2px;
+  --target-width: 3px;
+  --control-h: 40px;
+  --control-h-lg: 48px;
+
+  /* Motion: state only. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  /* Layers. */
+  --z-raised: 10;
+  --z-overlay: 400;
+  --z-banner: 500;
+}
+
+[data-theme='paper'] {
+  color-scheme: light;
+  --bg: #e8ebef;
+  --surface: #f7f8fa;
+  --surface-2: #dde1e7;
+  --board: #f3f4f1;
+  --board-cell: #e7e9e5;
+  --line: #c5cbd4;
+  --field-edge: #6c7586;
+  --text: #151a28;
+  --muted: #4d5668;
+  --accent: var(--piece-t);
+  --accent-hi: #c18c18;
+  --accent-ink: #1a1203;
+  --focus: #1f3fbf;
+  --target: #151a28;
+  --ok: #166443;
+  --danger: #c0322a;
+  --danger-ink: #fff5f3;
+  --danger-surface: #f9dcd8;
+  --danger-text: #6b1610;
+  --opp-cell: #5c6576;
+  --opp-cell-out: #b9bfc9;
+  --incoming: #c0322a;
+  --meter-track: #dde1e7;
+  --meter-fill: #5c6576;
+  --piece-i: #171d2e;
+  --piece-o: #df5948;
+  --piece-t: #a87810;
+  --piece-s: #394c9d;
+  --piece-z: #af66dd;
+  --piece-j: #77482c;
+  --piece-l: #167865;
+  --garbage: #868d97;
+  --ghost: rgba(21, 26, 40, 0.06);
+  --ghost-edge: rgba(21, 26, 40, 0.55);
+  --scrim: rgba(232, 235, 239, 0.9);
+  --shadow: rgba(21, 26, 40, 0.12);
+}
+
+[data-theme='neon'] {
+  color-scheme: dark;
+  --bg: #0d0b1c;
+  --surface: #161331;
+  --surface-2: #201c40;
+  --board: #0b0a18;
+  --board-cell: #141129;
+  --line: #332d5c;
+  --field-edge: #8078b4;
+  --text: #f3f0fc;
+  --muted: #aaa3cf;
+  --accent: var(--piece-t);
+  --accent-hi: #b9f585;
+  --accent-ink: #0f1f04;
+  --focus: #b9f585;
+  --target: var(--piece-t);
+  --ok: #5fe0b8;
+  --danger: #ff5a73;
+  --danger-ink: #22030a;
+  --danger-surface: #3d1029;
+  --danger-text: #ffd1da;
+  --opp-cell: #a9a1d6;
+  --opp-cell-out: #463f6c;
+  --incoming: #ff5a73;
+  --meter-track: #161331;
+  --meter-fill: #c8c1ee;
+  --piece-i: #efecfa;
+  --piece-o: #fc3f50;
+  --piece-t: #9ce95f;
+  --piece-s: #1f6aed;
+  --piece-z: #e878e6;
+  --piece-j: #ff860d;
+  --piece-l: #39d0b1;
+  --garbage: #6d6d82;
+  --ghost: rgba(243, 240, 252, 0.08);
+  --ghost-edge: rgba(243, 240, 252, 0.6);
+  --scrim: rgba(7, 6, 16, 0.8);
+  --shadow: rgba(0, 0, 0, 0.5);
 }

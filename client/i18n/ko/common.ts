@@ -18,4 +18,10 @@ export const common: Record<keyof typeof en, string> = {
   'error.badMessage': '문제가 생겼습니다.',
   'error.rateLimited': '잠시 후 다시 해 주세요.',
   'error.replaced': '다른 탭에서 이 방을 열었습니다.',
+  'theme.label': '테마',
+  'theme.night': '밤',
+  'theme.paper': '종이',
+  'theme.neon': '네온',
+  'lang.label': '언어',
+  'shell.placeholder': '예시 화면: 방에 연결되지 않음',
 };
