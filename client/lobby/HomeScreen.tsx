@@ -131,9 +131,9 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
 
   if (resuming && !shown) {
     return (
-      <main className="lobby home-screen" data-testid="home" data-state="resuming">
+      <main className="lobby lb-home-screen" data-testid="home" data-state="resuming">
         <div className="home-card">
-          <h1 className="wordmark">{t('app.name')}</h1>
+          <h1 className="lb-wordmark">{t('app.name')}</h1>
           <p className="muted" role="status" data-testid="resuming">
             {t('home.resuming')}
           </p>
@@ -143,10 +143,10 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   }
 
   return (
-    <main className="lobby home-screen" data-testid="home">
+    <main className="lobby lb-home-screen" data-testid="home">
       <div className="home-card">
         <header className="home-head">
-          <h1 className="wordmark">{t('app.name')}</h1>
+          <h1 className="lb-wordmark">{t('app.name')}</h1>
           <p className="muted">{t('home.tagline')}</p>
         </header>
 
@@ -156,13 +156,13 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
               <strong>{t('home.seatLost', { code: lostRoom.code })}</strong>
             </p>
             <div className="lost-actions">
-              <button type="button" className="btn primary" data-testid="rejoin" onClick={() => rejoin(false)}>
+              <button type="button" className="lb-btn primary" data-testid="rejoin" onClick={() => rejoin(false)}>
                 {t('home.rejoin')}
               </button>
-              <button type="button" className="btn" data-testid="rejoin-spectator" onClick={() => rejoin(true)}>
+              <button type="button" className="lb-btn" data-testid="rejoin-spectator" onClick={() => rejoin(true)}>
                 {t('home.joinAsSpectator')}
               </button>
-              <button type="button" className="btn ghost" data-testid="lost-home" onClick={() => setLostRoom(null)}>
+              <button type="button" className="lb-btn ghost" data-testid="lost-home" onClick={() => setLostRoom(null)}>
                 {t('home.toHome')}
               </button>
             </div>
@@ -177,11 +177,11 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
         )}
 
         <form className="home-form" onSubmit={onSubmit} noValidate>
-          <label className="field">
+          <label className="lb-field">
             <span className="field-label">{t('home.name')}</span>
             <input
               ref={nameRef}
-              className="input"
+              className="lb-input"
               data-testid="name-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -199,7 +199,7 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
 
           {!joinCode && (
             <div className="home-actions">
-              <button type="button" className="btn primary" data-testid="create" disabled={busy} onClick={() => submit('create')}>
+              <button type="button" className="lb-btn primary" data-testid="create" disabled={busy} onClick={() => submit('create')}>
                 {t('home.create')}
               </button>
             </div>
@@ -213,10 +213,10 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
 
           <div className="join-row">
             {!joinCode && (
-              <label className="field code-field">
+              <label className="lb-field code-field">
                 <span className="field-label">{t('home.code')}</span>
                 <input
-                  className="input code-input"
+                  className="lb-input code-input"
                   data-testid="code-input"
                   value={typedCode}
                   onChange={(e) => setTypedCode(normalizeCode(e.target.value))}
@@ -236,7 +236,7 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
             )}
             <button
               type="button"
-              className={joinCode ? 'btn primary wide' : 'btn'}
+              className={joinCode ? 'lb-btn primary wide' : 'lb-btn'}
               data-testid="join"
               disabled={busy}
               onClick={() => submit('join')}
@@ -249,7 +249,7 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
           </span>
 
           {offerSpectate && (
-            <button type="button" className="btn" data-testid="join-spectator" disabled={busy} onClick={() => submit('join', true)}>
+            <button type="button" className="lb-btn" data-testid="join-spectator" disabled={busy} onClick={() => submit('join', true)}>
               {t('home.joinAsSpectator')}
             </button>
           )}
@@ -273,11 +273,11 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
             </button>
           ) : (
             <>
-              <button type="button" className="btn ghost" data-testid="practice" onClick={() => navigate({ name: 'practice' })}>
+              <button type="button" className="lb-btn ghost" data-testid="practice" onClick={() => navigate({ name: 'practice' })}>
                 {t('home.practice')}
               </button>
               <HowToPlayButton />
-              <button type="button" className="btn ghost" data-testid="open-settings" onClick={() => navigate({ name: 'settings' })}>
+              <button type="button" className="lb-btn ghost" data-testid="open-settings" onClick={() => navigate({ name: 'settings' })}>
                 {t('home.settings')}
               </button>
             </>

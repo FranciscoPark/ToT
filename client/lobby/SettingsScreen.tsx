@@ -26,7 +26,7 @@ export function SettingsScreen() {
   return (
     <main className="lobby settings-screen" data-testid="settings">
       <header className="settings-head">
-        <button type="button" className="btn ghost" data-testid="settings-back" onClick={() => navigate({ name: 'home' })}>
+        <button type="button" className="lb-btn ghost" data-testid="settings-back" onClick={() => navigate({ name: 'home' })}>
           ← {t('settings.back')}
         </button>
         <h1>{t('settings.title')}</h1>
@@ -36,7 +36,7 @@ export function SettingsScreen() {
         <KeysPanel handling={handling} onChange={changeHandling} />
 
         <div className="settings-col">
-          <section className="panel" aria-labelledby="handling-h">
+          <section className="lb-panel" aria-labelledby="handling-h">
             <h2 id="handling-h">{t('settings.handling')}</h2>
             <Slider
               label={t('settings.das')}
@@ -64,7 +64,7 @@ export function SettingsScreen() {
             />
           </section>
 
-          <section className="panel" aria-labelledby="sound-h">
+          <section className="lb-panel" aria-labelledby="sound-h">
             <h2 id="sound-h">{t('settings.sound')}</h2>
             <Slider
               label={t('settings.volume')}
@@ -74,13 +74,13 @@ export function SettingsScreen() {
               display={`${Math.round(sound.volume * 100)}%`}
               onChange={(v) => changeSound({ ...sound, volume: v / 100 })}
             />
-            <label className="check">
+            <label className="lb-check">
               <input type="checkbox" data-testid="mute" checked={sound.muted} onChange={(e) => changeSound({ ...sound, muted: e.target.checked })} />
               <span>{t('settings.mute')}</span>
             </label>
           </section>
 
-          <section className="panel" aria-labelledby="theme-h">
+          <section className="lb-panel" aria-labelledby="theme-h">
             <h2 id="theme-h">{t('settings.theme')}</h2>
             <div className="theme-picker" role="radiogroup" aria-label={t('settings.theme')}>
               {THEMES.map((id) => (
@@ -97,7 +97,7 @@ export function SettingsScreen() {
                     setThemeState(id);
                   }}
                 >
-                  <span className="theme-swatch" aria-hidden="true">
+                  <span className="lb-theme-swatch" aria-hidden="true">
                     <i /> <i /> <i />
                   </span>
                   <span>{t(`settings.theme.${id}` as MessageKey)}</span>
@@ -106,9 +106,9 @@ export function SettingsScreen() {
             </div>
           </section>
 
-          <section className="panel" aria-labelledby="lang-h">
+          <section className="lb-panel" aria-labelledby="lang-h">
             <h2 id="lang-h">{t('settings.language')}</h2>
-            <div className="segmented" role="radiogroup" aria-label={t('settings.language')}>
+            <div className="lb-segmented" role="radiogroup" aria-label={t('settings.language')}>
               {LANGS.map((l) => (
                 <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} data-testid={`lang-${l.id}`} lang={l.id} onClick={() => setLang(l.id)}>
                   {l.label}
@@ -119,7 +119,7 @@ export function SettingsScreen() {
 
           <button
             type="button"
-            className="btn ghost"
+            className="lb-btn ghost"
             data-testid="reset-all"
             onClick={() => {
               changeHandling(resetHandling());
@@ -180,10 +180,10 @@ function KeysPanel({ handling, onChange }: { handling: Handling; onChange: (h: H
   }, [capturing, handling, onChange, t]);
 
   return (
-    <section className="panel" aria-labelledby="keys-h" data-testid="keys-panel">
+    <section className="lb-panel" aria-labelledby="keys-h" data-testid="keys-panel">
       <div className="panel-head">
         <h2 id="keys-h">{t('settings.keys')}</h2>
-        <button type="button" className="btn ghost small" data-testid="reset-keys" onClick={() => (setNote(null), onChange(resetKeys(handling)))}>
+        <button type="button" className="lb-btn ghost small" data-testid="reset-keys" onClick={() => (setNote(null), onChange(resetKeys(handling)))}>
           {t('settings.key.resetKeys')}
         </button>
       </div>

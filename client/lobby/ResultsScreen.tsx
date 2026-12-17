@@ -69,7 +69,7 @@ export function ResultsScreen() {
           {mine ? (
             <button
               type="button"
-              className="btn primary"
+              className="lb-btn primary"
               data-testid="rematch"
               disabled={mine.ready}
               onClick={() => send({ t: 'rematch' })}
@@ -81,7 +81,7 @@ export function ResultsScreen() {
           )}
           <button
             type="button"
-            className="btn ghost"
+            className="lb-btn ghost"
             data-testid="results-leave"
             onClick={() => {
               store.conn.leave();
