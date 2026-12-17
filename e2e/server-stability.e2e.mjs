@@ -183,8 +183,9 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
   assert(held && !held.connected && held.wins === 1, `x seat and wins held: ${JSON.stringify(held)}`);
   assert(y.room.hostId !== host.id, 'host role moved at the grace');
   assert(x.conn.state.status === 'reconnecting', `x client still trying (${x.conn.state.status})`);
+  const resumes = x.of('resume').length;
   x.goOnline();
-  await until(() => x.conn.state.status === 'connected', 'x back past the grace');
+  await until(() => x.of('resume').length > resumes, 'x back past the grace');
   assert(x.id === xId && x.of('welcome').at(-1).resumed, 'x resumed the same seat');
   assert(x.of('resume').at(-1).round?.alive.includes(xId) === false, 'x watches the rest of round 2');
   await finishRound(y, 2);
