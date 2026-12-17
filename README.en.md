@@ -4,7 +4,7 @@
 
 ToT (working title) is a 2-6 player versus falling-block puzzle game for PC browsers with a keyboard. One person runs a small server on their own computer, and friends gather in a room with a 4-character code. Clearing lines sends garbage lines to your opponents, and the last player standing wins the round. No accounts or outside services are needed; everything runs on your computer.
 
-> Status: draft in progress. The shared base (rules engine, networking, server skeleton, app shell) is in this repository. Parallel lanes are building gameplay, the HUD, server rooms, the lobby and simulation on top of it, so some screens may not work yet.
+> Status: draft in progress. The shared base (rules engine, networking, server skeleton, app shell), gameplay and solo practice, the HUD and the lobby (home, waiting room, results, settings) are in this repository. The server's room state machine (start, rounds, attack delivery) and the simulation (bots) are still being built by parallel lanes, so until they merge, pressing Start in the waiting room may not begin a game. Solo practice (`/practice`) works now without a server.
 
 ## Quick start
 
@@ -46,6 +46,10 @@ Rooms live only in the server's memory. When you stop `npm run host`, the rooms 
 
 Guest and company Wi-Fi often block traffic between devices. If a friend cannot open the address, that may be why. To play with friends over the internet you need a tunnel such as `cloudflared`. This project does not install or set up a tunnel.
 
+### Computer players (bots)
+
+Filling empty seats with bots is being built by the simulation lane and has not merged into this repository yet. When it does, this section and `npm run sim` will be updated.
+
 ### If the connection drops
 
 A dropped connection does not end the game. The screen shows a reconnecting notice and reconnects by itself. If you return within 10 seconds you continue in the same seat on the same board. After 10 seconds you are out for that round and rejoin from the next round.
@@ -62,7 +66,7 @@ A dropped connection does not end the game. The screen shows a reconnecting noti
 | C | Hold |
 | 1 - 5 | Pick a target directly (opponents in seat order, not counting you) |
 
-Keys and DAS/ARR/SDF can be changed on the settings screen.
+Keys and DAS/ARR/SDF can be changed on the settings screen. The **How to play** button on the home screen and in the waiting room shows the controls and the attack table.
 
 ## Rules in short
 
@@ -73,7 +77,7 @@ Keys and DAS/ARR/SDF can be changed on the settings screen.
 - The last player standing wins the round. The first to reach 3 wins (the host sets 1-5) wins the match.
 - After 2:00 in a round, the fall speed and the lines you send rise every 30 seconds.
 
-Full rules and numbers are in [docs/RULES.md](docs/RULES.md) (Korean).
+Full rules and numbers are in [docs/RULES.en.md](docs/RULES.en.md) (English) and [docs/RULES.md](docs/RULES.md) (Korean).
 
 ## Development
 
@@ -99,10 +103,10 @@ server/    Node server: connection hub, app, rooms
 client/    React app: networking, store, screens, theme, settings, text (i18n)
 sim/       bot-vs-bot simulation (in progress)
 e2e/       browser checks with Chrome
-docs/      PLAN.md (implementation plan and lane map), RULES.md (rules), DESIGN.md (design standards)
+docs/      PLAN.md (implementation plan and lane map), RULES.md / RULES.en.md (rules), DESIGN.md (design standards, not written yet)
 ```
 
-The implementation plan, message protocol and lane map are in [docs/PLAN.md](docs/PLAN.md) (Korean). Design standards are in `docs/DESIGN.md`. Anything decided differently from the original plan is recorded one item at a time in [decision_needed.md](decision_needed.md).
+The implementation plan, message protocol and lane map are in [docs/PLAN.md](docs/PLAN.md) (Korean). Design standards (`docs/DESIGN.md`) are not written yet. Anything decided differently from the original plan is recorded one item at a time in [decision_needed.md](decision_needed.md).
 
 ## License
 

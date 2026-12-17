@@ -166,3 +166,10 @@
 - 이유: 고유 외형을 피하면서 6인 화면에서도 읽히게.
 - 다른 안: 테마 2종, 흔한 색 배치.
 - 바꾸면 건드리는 곳: `client/theme/tokens.css`, `client/theme/theme.ts`, `index.html` 첫 칠하기 스크립트의 테마 id.
+
+## 22. 규칙서와 게임 방법 창
+- 상태: 임시 결정(lobby)
+- 지금 정한 것: 규칙서는 `docs/RULES.md`(한국어)와 `docs/RULES.en.md`(영어) 두 파일이고, 단위 시험(`client/lobby/__tests__/rules-docs.test.ts`)이 핵심 숫자를 코드 상수와 맞춰 본다. 게임 방법은 홈과 대기실의 버튼으로 여는 대화 상자(`client/lobby/HowToPlay.tsx`)이고, 공격표와 콤보 표는 코드(`ATTACK_TABLE`, `comboBonus`)에서 읽으며 조작은 내가 설정한 키를 보여 준다. 게임 도중 화면에서는 열지 않는다(키 입력을 가로채지 않기 위해).
+- 이유: 숫자가 바뀌어도 문서와 화면이 어긋나지 않게.
+- 다른 안: 별도 경로(`/howto`) 화면.
+- 바꾸면 건드리는 곳: `client/lobby/HowToPlay.tsx`, `docs/RULES*.md`.

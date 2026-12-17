@@ -3,6 +3,7 @@ import { NAME_MAX_LENGTH, ROOM_CODE_LENGTH } from '../../shared/index.ts';
 import { navigate } from '../app/router.ts';
 import { errorText, type MessageKey, useI18n } from '../i18n/index.ts';
 import { store, useStore } from '../store/store.ts';
+import { HowToPlayButton } from './HowToPlay.tsx';
 import { checkCode, checkName, errorField, normalizeCode } from './forms.ts';
 import { loadName, saveName } from './prefs.ts';
 import './lobby.css';
@@ -243,6 +244,7 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
               <button type="button" className="btn ghost" data-testid="practice" onClick={() => navigate({ name: 'practice' })}>
                 {t('home.practice')}
               </button>
+              <HowToPlayButton />
               <button type="button" className="btn ghost" data-testid="open-settings" onClick={() => navigate({ name: 'settings' })}>
                 {t('home.settings')}
               </button>
