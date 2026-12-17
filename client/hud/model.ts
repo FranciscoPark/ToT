@@ -1,4 +1,6 @@
 import { COLS, GARBAGE, GARBAGE_DANGER, suddenDeathStage, VISIBLE_ROWS, type PlayerId, type PlayerView, type RoundStanding, type TargetMode, type VisibleBoard } from '../../shared/index.ts';
+import { rankPlayers } from '../lobby/rank.ts';
+import type { Tally } from '../lobby/tally.ts';
 import type { ClientState } from '../store/store.ts';
 
 /*
@@ -233,12 +235,25 @@ function rowsOf(s: Pick<ClientState, 'room' | 'me'>, standings: RoundStanding[],
     .map((r) => ({ id: r.player, name: names.get(r.player) ?? '?', place: r.place, sent: r.sent, wins: wins[r.player] ?? 0, me: r.player === s.me?.id }));
 }
 
-export function overlayOf(s: Pick<ClientState, 'room' | 'round' | 'me' | 'roundEnd' | 'matchEnd'>, now: number, toLocal: (serverMs: number) => number): OverlayVM {
+/** Final match table: by wins, then average round placement, then lines sent (lobby/rank.ts). */
+function matchRows(s: Pick<ClientState, 'room' | 'me'>, history: Tally, wins: Record<PlayerId, number>): RankRow[] {
+  const players = [...(s.room?.players ?? [])].sort((a, b) => a.seat - b.seat);
+  return rankPlayers(players.map((p) => ({ id: p.id, name: p.name, wins: wins[p.id] ?? 0, places: history.places[p.id] ?? [], sent: history.sent[p.id] ?? 0 }))).map((r) => ({
+    id: r.id,
+    name: r.name,
+    place: r.rank,
+    sent: r.sent,
+    wins: r.wins,
+    me: r.id === s.me?.id,
+  }));
+}
+
+export function overlayOf(s: Pick<ClientState, 'room' | 'round' | 'me' | 'roundEnd' | 'matchEnd'>, now: number, toLocal: (serverMs: number) => number, history?: Tally): OverlayVM {
   const phase = s.room?.phase;
   const nameOf = (id: PlayerId) => s.room?.players.find((p) => p.id === id)?.name ?? '?';
   if (s.matchEnd && (phase === 'roundEnd' || phase === 'matchEnd')) {
     const re = s.roundEnd;
-    return { kind: 'match', winner: nameOf(s.matchEnd.winner), rows: re ? rowsOf(s, re.standings, s.matchEnd.wins) : [] };
+    return { kind: 'match', winner: nameOf(s.matchEnd.winner), rows: history && history.rounds > 0 ? matchRows(s, history, s.matchEnd.wins) : re ? rowsOf(s, re.standings, s.matchEnd.wins) : [] };
   }
   if (phase === 'countdown' && s.round) {
     const left = toLocal(s.round.startAt) - now;

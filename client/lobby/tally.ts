@@ -9,16 +9,22 @@ import { store } from '../store/store.ts';
 
 export interface Tally {
   sent: Record<PlayerId, number>;
+  /** Each player's place in every round they played, in order. */
+  places: Record<PlayerId, number[]>;
   rounds: number;
 }
 
 export function addRound(t: Tally, standings: RoundStanding[]): Tally {
   const sent = { ...t.sent };
-  for (const s of standings) sent[s.player] = (sent[s.player] ?? 0) + s.sent;
-  return { sent, rounds: t.rounds + 1 };
+  const places = { ...t.places };
+  for (const s of standings) {
+    sent[s.player] = (sent[s.player] ?? 0) + s.sent;
+    places[s.player] = [...(places[s.player] ?? []), s.place];
+  }
+  return { sent, places, rounds: t.rounds + 1 };
 }
 
-const EMPTY: Tally = { sent: {}, rounds: 0 };
+const EMPTY: Tally = { sent: {}, places: {}, rounds: 0 };
 let tally: Tally = EMPTY;
 /** The match is over: the next `start` begins a new match, so the old tally goes. */
 let closed = false;

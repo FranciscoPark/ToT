@@ -50,7 +50,7 @@
   right: calc(100% + 6px);
   top: calc(var(--cell, 20px) * 2);
   bottom: 0;
-  width: calc(var(--cell, 20px) * 0.4);
+  width: calc(var(--cell, 20px) * 0.55);
 }
 .board-meter > * { height: 100%; }
 .play-mute {
@@ -101,3 +101,6 @@
 .play-mute:active, .play-over-actions button:active { transform: translateY(1px); }
 .play-mute:focus-visible, .play-over-actions button:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .playfield .slot-canvas { background: var(--pf-surface); border-radius: 4px; }
+
+/* Out of the round: the hold and next slots are no longer yours. */
+.playfield[data-dead="true"] .playfield-side .slot-canvas { opacity: 0.35; }

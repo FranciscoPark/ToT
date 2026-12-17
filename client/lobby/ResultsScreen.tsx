@@ -1,6 +1,7 @@
 import { navigate } from '../app/router.ts';
 import { useI18n } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
+import { rankPlayers } from './rank.ts';
 import { getTally } from './tally.ts';
 import './lobby.css';
 
@@ -17,10 +18,9 @@ export function ResultsScreen() {
 
   const tally = getTally();
   const wins = (id: string) => matchEnd?.wins[id] ?? room.players.find((p) => p.id === id)?.wins ?? 0;
-  const rows = [...room.players].sort((a, b) => wins(b.id) - wins(a.id) || (tally.sent[b.id] ?? 0) - (tally.sent[a.id] ?? 0) || a.seat - b.seat);
-  // Equal wins share a rank.
-  const ranks = rows.map((p, i) => (i > 0 && wins(rows[i - 1].id) === wins(p.id) ? 0 : i + 1));
-  for (let i = 1; i < ranks.length; i++) if (ranks[i] === 0) ranks[i] = ranks[i - 1];
+  const ranked = rankPlayers([...room.players].sort((a, b) => a.seat - b.seat).map((p) => ({ p, id: p.id, wins: wins(p.id), places: tally.places[p.id] ?? [], sent: tally.sent[p.id] ?? 0 })));
+  const rows = ranked.map((r) => r.p);
+  const ranks = ranked.map((r) => r.rank);
   const winnerId = matchEnd?.winner ?? rows[0]?.id;
   const winner = room.players.find((p) => p.id === winnerId);
   const mine = room.players.find((p) => p.id === me.id);

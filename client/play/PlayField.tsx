@@ -95,7 +95,18 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       input,
       restore,
       send: mode === 'versus' ? (m) => send(m) : undefined,
-      takeGarbage: mode === 'versus' ? () => store.drainGarbage().map((g) => ({ lines: g.lines, hole: g.hole, from: g.from })) : undefined,
+      takeGarbage:
+        mode === 'versus'
+          ? () => {
+              const got = store.drainGarbage();
+              // Tell the player an attack just arrived (the queue grows before anything rises): a cue and a flash.
+              if (got.length > 0) {
+                playSound('incoming');
+                effects.push({ kind: 'flash', at: performance.now(), ms: 260, strength: 0.12 });
+              }
+              return got.map((g) => ({ lines: g.lines, hole: g.hole, from: g.from }));
+            }
+          : undefined,
       onEvents(events, before, after) {
         const now = performance.now();
         for (const name of soundsFor(events)) playSound(name);
