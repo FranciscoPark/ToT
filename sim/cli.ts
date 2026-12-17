@@ -15,7 +15,7 @@ const HELP = `ToT simulator
 
   npm run sim -- run   [--seeds 50] [--from 1] [--shard 1/4] [--jobs 4] [--players 2-6] [--skills low,mid,high]
                        [--lineup high+s,low+r@manual] [--targeting random|retaliate|manual|mixed]
-                       [--faults none|lag|lossy|flaky|brutal] [--wins 3] [--server real|mock] [--out file.json] [--json]
+                       [--faults none|lag|lossy|flaky|brutal|longcut] [--wins 3] [--server real|mock] [--out file.json] [--json]
       Balance report over many seeded matches, in process on a virtual clock. --jobs n runs n shards in parallel
       processes and merges them; --shard i/n runs one shard (write it with --out, merge with "merge").
       Exits 1 if any invariant is violated.

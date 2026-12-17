@@ -26,7 +26,7 @@ variant() { # name, sed-script...   (env: ONLY="a b" runs just those variants, S
     # Handicap what-ifs: A (1.6 pieces/s, 10% mistakes) against weaker B, with the variant's handicap values.
     for b in 1.3:0.1 1.0:0.1 1.6:0.2; do
       for h in "none:1.6:0.1,$b" "r75:1.6:0.1,$b+r75" "s75:1.6:0.1+s75,$b" "r50:1.6:0.1,$b+r" "both75:1.6:0.1+s75,$b+r75"; do
-        (cd "$dir" && node scripts/sim.mjs run --server real --jobs 3 --seeds 60 --lineup "${h#*:}" --out "$OUT/var-$name-${b/:/_}-${h%%:*}.json" >/dev/null 2>&1) || echo "   violations/error (${h%%:*} $b)" >&2
+        (cd "$dir" && node scripts/sim.mjs run --server real --jobs ${JOBS:-6} --seeds 60 --lineup "${h#*:}" --out "$OUT/var-$name-${b/:/_}-${h%%:*}.json" >/dev/null 2>&1) || echo "   violations/error (${h%%:*} $b)" >&2
       done
     done
   else
@@ -36,7 +36,7 @@ variant() { # name, sed-script...   (env: ONLY="a b" runs just those variants, S
         mid4)  args="--seeds 60 --skills mid --players 4" ;;
         high4) args="--seeds 40 --skills high --players 4" ;;
       esac
-      (cd "$dir" && node scripts/sim.mjs run --server real --jobs 3 $args --out "$OUT/var-$name-$set.json" >/dev/null 2>&1) || echo "   violations/error ($set)" >&2
+      (cd "$dir" && node scripts/sim.mjs run --server real --jobs ${JOBS:-6} $args --out "$OUT/var-$name-$set.json" >/dev/null 2>&1) || echo "   violations/error ($set)" >&2
     done
   fi
   rm -rf "$(dirname "$dir")"
@@ -49,7 +49,5 @@ variant sd180      's/^export const SUDDEN_DEATH_START_MS = .*/export const SUDD
 variant sd-step45  's/^export const SUDDEN_DEATH_STEP_MS = .*/export const SUDDEN_DEATH_STEP_MS = 45_000;/'
 variant atk-low2   's/^export const ATTACK_TABLE = .*/export const ATTACK_TABLE = [0, 0, 1, 1, 2] as const;/' 's/^export const B2B_BONUS = .*/export const B2B_BONUS = 0;/'
 variant sd90       's/^export const SUDDEN_DEATH_START_MS = .*/export const SUDDEN_DEATH_START_MS = 90_000;/'
-variant cap4-sd180 's/^export const GARBAGE_CAP_PER_LOCK = 8;/export const GARBAGE_CAP_PER_LOCK = 4;/' 's/^export const SUDDEN_DEATH_START_MS = .*/export const SUDDEN_DEATH_START_MS = 180_000;/'
-variant lite-sd180 's/^export const ATTACK_TABLE = .*/export const ATTACK_TABLE = [0, 0, 1, 1, 3] as const;/' 's/^export const SUDDEN_DEATH_START_MS = .*/export const SUDDEN_DEATH_START_MS = 180_000;/'
 # A 75% handicap step next to 50% (validate.ts only accepts 1 and 0.5 today).
 LADDER=1 variant hcp75 'validate:s/v\.send === 0\.5\)/v.send === 0.5 || v.send === 0.75)/' 'validate:s/v\.receive === 0\.5\)/v.receive === 0.5 || v.receive === 0.75)/'

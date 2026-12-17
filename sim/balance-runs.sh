@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The runs behind docs/BALANCE.md. Usage: sim/balance-runs.sh [outdir]   (needs `node` >= 22.18; about 20 minutes on 4 cores)
+# The runs behind docs/BALANCE.md. Usage: sim/balance-runs.sh [outdir]   (needs `node` >= 22.18; JOBS=6 parallel processes by default; about 40 minutes on 6 cores)
 # Everything runs in process on the virtual clock against the real room service (--server real).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,7 +8,7 @@ mkdir -p "$OUT"
 run() { # name, args...
   local name=$1; shift
   echo "== $name" >&2
-  node scripts/sim.mjs run --server real --jobs 4 --out "$OUT/$name.json" "$@" >/dev/null 2>&1 || echo "   (exit $? : violations or error in $name)" >&2
+  node scripts/sim.mjs run --server real --jobs ${JOBS:-6} --out "$OUT/$name.json" "$@" >/dev/null 2>&1 || echo "   (exit $? : violations or error in $name)" >&2
 }
 # 1. The field as players would meet it: 2-6 players, random skills, 25% handicap halves, random targeting.
 run baseline --seeds 200
@@ -35,4 +35,7 @@ done
 for t in random retaliate manual; do run target-$t --seeds 80 --skills mid --players 4 --targeting $t; done
 run target-mixed --seeds 300 --skills mid --players 4 --targeting mixed
 # 6. Fault profiles (6 players).
-for f in none lag lossy flaky brutal; do run faults-$f --seeds 40 --players 6 --faults $f; done
+for f in none lag lossy flaky brutal longcut; do run faults-$f --seeds 40 --players 6 --faults $f; done
+# 7. Match length against the win target (4 players of equal skill).
+for w in 2 4 5; do run wins-$w --seeds 60 --skills mid --players 4 --wins $w; done
+for w in 2 3 4 5; do run wins-high-$w --seeds 40 --skills high --players 4 --wins $w; done
