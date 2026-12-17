@@ -7,10 +7,11 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 
-const dir = new URL('./', import.meta.url).pathname;
-const root = new URL('../', import.meta.url).pathname;
+const dir = fileURLToPath(new URL('./', import.meta.url));
+const root = fileURLToPath(new URL('../', import.meta.url));
 
 let files = readdirSync(dir).filter((f) => f.endsWith('.e2e.mjs')).sort();
 const only = (process.env.E2E_ONLY ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -32,7 +33,7 @@ if (!files.length) {
 }
 
 if (process.env.E2E_NO_BUILD !== '1') {
-  const r = spawnSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
+  const r = spawnSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
   if (r.status !== 0) {
     console.error('e2e: build failed');
     process.exit(1);

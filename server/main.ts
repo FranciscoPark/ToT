@@ -1,29 +1,32 @@
 /**
  * Host ToT for friends on the same network:  npm run host   (or: node server/main.ts after npm run build)
- *   PORT=8080 npm run host   to change the port.
+ *   npm run host -- --port 8080   to change the port (or set the PORT environment variable).
  */
 import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { startHost } from './app.ts';
+import { pickLanAddresses } from './lan.ts';
 
-const port = Number(process.env.PORT) || 5173;
+/** `--port 8080` (works the same in every shell: npm run host -- --port 8080) beats the PORT environment variable. */
+function portFromArgs(): number | null {
+  const args = process.argv.slice(2);
+  const i = args.findIndex((a) => a === '--port' || a === '-p' || a.startsWith('--port='));
+  if (i < 0) return null;
+  const raw = args[i].includes('=') ? args[i].split('=')[1] : args[i + 1];
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+    console.error(`Bad port "${raw}". Use a number from 1 to 65535, for example:  npm run host -- --port 8080`);
+    process.exit(1);
+  }
+  return n;
+}
+const port = portFromArgs() ?? (Number(process.env.PORT) || 5173);
 const distDir = fileURLToPath(new URL('../dist', import.meta.url));
 /** The port friends open (npm run dev: Vite's, which proxies /ws here). */
 const publicPort = Number(process.env.TOT_PUBLIC_PORT) || port;
 
-/** IPv4 addresses friends on the same Wi-Fi can reach (no loopback, VPN tunnels or VM bridges). */
-export function lanAddresses(): string[] {
-  const out: string[] = [];
-  for (const [name, list] of Object.entries(networkInterfaces())) {
-    for (const a of list ?? []) {
-      if (a.family === 'IPv4' && !a.internal && !name.startsWith('utun') && !name.startsWith('bridge')) out.push(a.address);
-    }
-  }
-  return out;
-}
-
 try {
-  const lan = lanAddresses();
+  const lan = pickLanAddresses(networkInterfaces());
   const host = await startHost({
     port,
     distDir,
@@ -40,7 +43,7 @@ try {
   process.on('SIGTERM', stop);
 } catch (e) {
   const err = e as NodeJS.ErrnoException;
-  if (err.code === 'EADDRINUSE') console.error(`Port ${port} is busy. Try:  PORT=${port + 1} npm run host`);
+  if (err.code === 'EADDRINUSE') console.error(`Port ${port} is busy. Try another port:  npm run host -- --port ${port + 1}`);
   else console.error(err);
   process.exit(1);
 }

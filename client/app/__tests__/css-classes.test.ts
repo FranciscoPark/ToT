@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /*
@@ -10,7 +11,7 @@ import { describe, expect, it } from 'vitest';
  * defines it).
  */
 
-const CLIENT = new URL('../../', import.meta.url).pathname;
+const CLIENT = fileURLToPath(new URL('../../', import.meta.url));
 /** Shared utility classes: defined in app.css only. */
 const SHARED_SHEET = 'app/app.css';
 const SHARED: string[] = ['label', 'conn-banner'];
@@ -45,10 +46,10 @@ export function classesIn(css: string): Set<string> {
 }
 
 describe('stylesheet class names', () => {
-  const files = sheets().map((f) => ({ file: relative(CLIENT, f), classes: classesIn(readFileSync(f, 'utf8')) }));
+  const files = sheets().map((f) => ({ file: relative(CLIENT, f).replaceAll('\\', '/'), classes: classesIn(readFileSync(f, 'utf8')) }));
 
   it('finds the stylesheets', () => {
-    expect(files.map((f) => f.file)).toEqual(expect.arrayContaining(['app/app.css', 'lobby/lobby.css', 'hud/hud.css', 'play/play.css', 'screens/game.css']));
+    expect(files.map((f) => f.file.replaceAll('\\', '/'))).toEqual(expect.arrayContaining(['app/app.css', 'lobby/lobby.css', 'hud/hud.css', 'play/play.css', 'screens/game.css']));
   });
 
   it('no class is defined in two sheets', () => {

@@ -64,7 +64,17 @@ export function wsTransport(ws: WebSocket): Transport {
 
 async function serveStatic(distDir: string, req: IncomingMessage, res: ServerResponse) {
   const root = resolve(distDir);
-  const path = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  let path: string;
+  try {
+    path = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  } catch {
+    res.writeHead(400).end(); // malformed %-escape: not a crash
+    return;
+  }
+  if (path.includes('\0')) {
+    res.writeHead(400).end();
+    return;
+  }
   let file = normalize(join(root, path));
   if (!file.startsWith(root + sep) && file !== root) {
     res.writeHead(403).end();
@@ -102,6 +112,8 @@ export async function startHost(opts: HostOptions = {}): Promise<Host> {
   hub = new Hub({ rooms: createRoomService(() => hub, log), lanUrls: opts.lanUrls, log });
   const wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: MAX_MESSAGE_BYTES * 2 });
   wss.on('connection', (ws) => hub.connect(wsTransport(ws)));
+  // ws re-emits the http server's errors (port busy) here; startHost's promise below reports them, so don't crash on it.
+  wss.on('error', () => {});
   await new Promise<void>((ok, fail) => {
     server.once('error', fail);
     server.listen(opts.port ?? 0, opts.host ?? '0.0.0.0', () => ok());
