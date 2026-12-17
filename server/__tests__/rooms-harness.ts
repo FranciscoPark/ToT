@@ -147,6 +147,12 @@ export interface BotOptions {
   /** Ready automatically in the lobby. */
   autoReady?: boolean;
   random?: () => number;
+  /** Real sockets (e2e): open a transport yourself instead of a memory link to the hub. */
+  connect?: () => Transport;
+  /** Faults only after the first welcome (a lost handshake frame would just look like a slow server). */
+  cleanHandshake?: boolean;
+  /** Keep received messages in `got` (off for long soaks). Default true. */
+  record?: boolean;
 }
 
 /**
@@ -170,27 +176,40 @@ export class Bot {
   readonly sentSeqs: number[] = [];
   attackLines = 0;
   links: MemoryLink[] = [];
+  sockets: Transport[] = [];
   offline = false;
+  halted = false;
+  roundEnds = 0;
+  matchEnds = 0;
   private seq = 0;
   private timers: unknown[] = [];
   private readonly clock: Clock;
-  private readonly opts: Required<Omit<BotOptions, 'faults'>> & { faults: LinkFaults };
+  private readonly opts: Required<Omit<BotOptions, 'faults' | 'connect'>> & { faults: LinkFaults; connect?: () => Transport };
   private faultSeed = 1;
 
-  constructor(hub: Hub, clock: Clock, name: string, opts: BotOptions = {}) {
+  constructor(hub: Hub | null, clock: Clock, name: string, opts: BotOptions = {}) {
     this.name = name;
     this.clock = clock;
-    this.opts = { attackEveryMs: 800, dieAfterMs: [3000, 15000], rematch: true, autoReady: true, random: Math.random, faults: {}, ...opts };
+    this.opts = { attackEveryMs: 800, dieAfterMs: [3000, 15000], rematch: true, autoReady: true, random: Math.random, faults: {}, cleanHandshake: true, record: true, ...opts };
     this.faultSeed = Math.floor(this.opts.random() * 1e9);
     this.conn = new Connection({
       clock,
       storage: null,
       connect: (): Transport => {
-        const link = createMemoryLink({ ...this.opts.faults, seed: this.faultSeed++ }, clock);
+        if (this.opts.connect) {
+          const t = this.opts.connect();
+          this.sockets.push(t);
+          if (this.sockets.length > 4) this.sockets.shift();
+          if (this.offline) t.close();
+          return t;
+        }
+        const clean = this.opts.cleanHandshake && !this.id;
+        const f = clean ? { latencyMs: this.opts.faults.latencyMs } : this.opts.faults;
+        const link = createMemoryLink({ ...f, seed: this.faultSeed++ }, clock);
         this.links.push(link);
         if (this.links.length > 4) this.links.shift();
         if (this.offline) link.cut();
-        else hub.connect(link.b);
+        else hub!.connect(link.b);
         return link.a;
       },
     });
@@ -207,13 +226,20 @@ export class Bot {
 
   /** Cut the current link (the client reconnects by itself unless offline). */
   cut() {
-    this.links.at(-1)?.cut();
+    if (this.opts.connect) this.sockets.at(-1)?.close();
+    else this.links.at(-1)?.cut();
   }
 
   /** Go offline (every reconnect attempt fails) until online(). */
   goOffline() {
     this.offline = true;
     this.cut();
+  }
+
+  /** Stop playing for good (tests settle the books with no attack in flight). */
+  halt() {
+    this.halted = true;
+    this.stop();
   }
 
   goOnline() {
@@ -226,7 +252,9 @@ export class Bot {
 
   private onMsg(m: ServerMsg) {
     // Pongs and boards would make `got` huge over a soak; keep what tests read.
-    if (m.t !== 'pong' && m.t !== 'board' && m.t !== 'room') this.got.push(m);
+    if (this.opts.record && m.t !== 'pong' && m.t !== 'board' && m.t !== 'room') this.got.push(m);
+    if (m.t === 'roundEnd') this.roundEnds++;
+    if (m.t === 'matchEnd') this.matchEnds++;
     switch (m.t) {
       case 'welcome':
         this.id = m.you;
@@ -265,6 +293,7 @@ export class Bot {
 
   private play(round: number, startAt: number) {
     this.stop();
+    if (this.halted) return;
     this.round = round;
     this.alive = true;
     this.seq = 0;
