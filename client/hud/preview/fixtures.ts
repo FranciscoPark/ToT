@@ -115,5 +115,7 @@ export function applyScenario(store: Store, sc: Scenario): void {
 
 export function emitTo(store: Store, m: ServerMsg): void {
   const conn = store.conn as unknown as { handlers: Map<string, Set<(m: ServerMsg) => void>> };
+  // Like Connection.dispatch: handlers of the message's own type first (on('garbage', ...)), then the catch-all reducer.
+  for (const fn of conn.handlers.get(m.t) ?? []) fn(m);
   for (const fn of conn.handlers.get('*') ?? []) fn(m);
 }
