@@ -36,6 +36,8 @@ export const ROUND_SETTLE_MS = 250;
 export const MATCH_END_MS = 15_000;
 /** A room with nobody connected is removed after this long. */
 export const EMPTY_ROOM_MS = 10_000;
+/** Board relays per player per second; more are dropped (a flooding client must not multiply into the room). */
+export const MAX_BOARDS_PER_SEC = 30;
 
 export interface RoomEnv {
   clock: Clock;
@@ -70,6 +72,8 @@ interface Member {
   rematch: boolean;
   sendCarry: number;
   recvCarry: number;
+  boardWindow: number;
+  boardCount: number;
 }
 
 interface Round {
@@ -208,6 +212,8 @@ export class Room {
       rematch: false,
       sendCarry: 0,
       recvCarry: 0,
+      boardWindow: 0,
+      boardCount: 0,
     };
     this.members.set(s.id, m);
     s.name = name;
@@ -387,6 +393,12 @@ export class Room {
       case 'board': {
         const r = this.round;
         if (!r || r.ended || !r.players.includes(s.id)) return;
+        const sec = Math.floor(this.env.clock.now() / 1000);
+        if (m.boardWindow !== sec) {
+          m.boardWindow = sec;
+          m.boardCount = 0;
+        }
+        if (++m.boardCount > MAX_BOARDS_PER_SEC) return;
         r.boards.set(s.id, { cells: msg.cells, pending: msg.pending, pieces: msg.pieces, hold: msg.hold });
         const out: ServerMsg = { t: 'board', from: s.id, cells: msg.cells, pending: msg.pending };
         for (const x of this.members.values()) if (x.s.id !== s.id) x.s.send(out);

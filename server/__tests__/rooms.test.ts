@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   COUNTDOWN_MS,
+  encodeBoard,
   MAX_PLAYERS,
   RECONNECT_GRACE_MS,
   ROUND_RESULT_MS,
@@ -377,5 +378,22 @@ describe('rooms: connections', () => {
     again.conn.join(code, 'P1');
     srv.clock.advance(50);
     expect(again.of('welcome').length).toBe(1);
+  });
+});
+
+describe('rooms: abuse', () => {
+  it('board relays are capped per player per second', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 100);
+    let relayed = 0;
+    bots[1].conn.on('board', () => relayed++);
+    const cells = encodeBoard(Array.from({ length: 200 }, () => 0));
+    for (let i = 0; i < 200; i++) bots[0].send({ t: 'board', cells, pending: 0, pieces: i, hold: null });
+    srv.clock.advance(100);
+    expect(relayed).toBeGreaterThan(0);
+    expect(relayed).toBeLessThanOrEqual(60);
   });
 });
