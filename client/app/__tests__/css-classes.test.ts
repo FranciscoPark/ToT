@@ -14,6 +14,14 @@ const CLIENT = new URL('../../', import.meta.url).pathname;
 /** Shared utility classes: defined in app.css only. */
 const SHARED_SHEET = 'app/app.css';
 const SHARED: string[] = ['label', 'conn-banner'];
+/**
+ * The versus screen's frame classes belong to screens/game.css (grid areas, --cell, --opp-size); hud/hud.css paints
+ * the HUD pieces inside them and may refine these in compound selectors (`.top-bar > div`, `.game-screen
+ * .opponent-rail`). Only those two sheets may name them; a third sheet naming one still fails.
+ */
+const FRAME_SHEET = 'screens/game.css';
+const FRAME_REFINED_BY = 'hud/hud.css';
+const FRAME = ['game-screen', 'game-center', 'top-bar', 'opponent-rail', 'spectator-view'];
 
 function sheets(dir = CLIENT): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -40,14 +48,20 @@ describe('stylesheet class names', () => {
   const files = sheets().map((f) => ({ file: relative(CLIENT, f), classes: classesIn(readFileSync(f, 'utf8')) }));
 
   it('finds the stylesheets', () => {
-    expect(files.map((f) => f.file)).toEqual(expect.arrayContaining(['app/app.css', 'lobby/lobby.css', 'hud/hud.css', 'play/play.css']));
+    expect(files.map((f) => f.file)).toEqual(expect.arrayContaining(['app/app.css', 'lobby/lobby.css', 'hud/hud.css', 'play/play.css', 'screens/game.css']));
   });
 
   it('no class is defined in two sheets', () => {
     const owner = new Map<string, string[]>();
     for (const { file, classes } of files) for (const c of classes) owner.set(c, [...(owner.get(c) ?? []), file]);
-    const clashes = [...owner].filter(([, fs]) => fs.length > 1).map(([c, fs]) => `.${c}: ${fs.join(', ')}`);
+    const allowed = (c: string, fs: string[]) => FRAME.includes(c) && fs.every((f) => f === FRAME_SHEET || f === FRAME_REFINED_BY);
+    const clashes = [...owner].filter(([c, fs]) => fs.length > 1 && !allowed(c, fs)).map(([c, fs]) => `.${c}: ${fs.join(', ')}`);
     expect(clashes, `a class may live in one sheet only:\n${clashes.join('\n')}`).toEqual([]);
+  });
+
+  it('frame classes are defined in the frame sheet', () => {
+    const frame = files.find((f) => f.file === FRAME_SHEET)!;
+    for (const c of FRAME) expect(frame.classes.has(c), c).toBe(true);
   });
 
   it('shared utilities are defined in the shared sheet', () => {

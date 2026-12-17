@@ -64,9 +64,9 @@
 
 ## 6. 배치 (기준 1280×720)
 
-- **게임 화면**은 `.game-screen`의 CSS grid다(`client/hud/hud.css`가 맡는다. 예전에 `client/screens/game.css`가 같은 클래스를 또 정의해 서로 섞여서 지웠다): 상단 바 한 줄 아래에 `왼쪽 레일 | 가운데 | 오른쪽 레일`.
-- 가운데 `.game-center` 안의 `.playfield`(play 레인)가 내 판이다. 캔버스는 play 레인의 JS가 `--cell`을 정해 그 상자에서 크기를 잰다. `.playfield` 안쪽은 `client/play/play.css`가 맡는다.
-- 상대 판은 hud 레인의 SVG 미니 판이다. 왼쪽 레일은 2개, 오른쪽 레일은 3개를 놓는다. 공격 대상은 `--target` 3px 테두리와 "내 공격 대상" 글자, 나를 노리는 상대는 내 판 쪽을 가리키는 `--incoming` 화살표.
+- **게임 화면**(`client/screens/game.css`)은 `.game-screen`의 CSS grid다: 상단 바 한 줄 아래에 `왼쪽 레일 | 가운데 | 오른쪽 레일`. 크기는 모두 `--cell` 하나에서 나온다. `--cell`은 화면 자신의 상자에서 계산한다(container query 단위, `min((100cqh - 6.5rem) / 20, 100cqw / 41)`). 1280×720에서 30px이라 내 판이 300×600이다.
+- 가운데 `.game-center`는 너비 `20 × --cell`, 높이 100%인 상자이고, 그 안의 `.playfield`(play 레인)는 그 상자를 가득 채운다. 캔버스는 이 상자에서 크기를 잰다. `.playfield` 안쪽은 `client/play/play.css`가 맡는다.
+- 상대 판은 `--opp-size` 칸 크기(1280×720에서 약 13px, 판 약 130×260)로 그린다. 왼쪽 레일은 2개를 위아래로, 오른쪽 레일은 3개를 두 열로 놓는다. 공격 대상은 `--target` 3px 테두리와 "내 공격 대상" 글자, 나를 노리는 상대는 내 판 쪽을 가리키는 `--incoming` 화살표.
 - 상단 바: 방 코드, 라운드, 경과 시간, 장기전 단계(빨강 테두리), 오른쪽 끝에 rtt.
 - 로직에는 픽셀 배치를 넣지 않는다. 나중에 터치 배치를 만들 때는 이 CSS만 바꾼다. 좁은 창(60rem 미만)에서 홈과 대기실은 한 열로 접힌다.
 - **홈**: 왼쪽에 워드마크, 한 줄 소개, 조작 안내, 테마와 언어 선택. 오른쪽에 닉네임, 방 만들기, 코드 입장, 혼자 연습과 설정 링크.
@@ -85,7 +85,7 @@
 
 ## 8. 레인 규칙
 
-1. **토큰만 쓴다.** 색, 글꼴, 간격, 반경, 시간은 모두 `var(--…)`. CSS에 hex, `rgb()`, 글꼴 이름을 직접 쓰지 않는다(`themes.test.ts`가 `app.css`를 검사한다). **스타일시트마다 클래스 이름은 한 곳에서만 정의한다**: `client/app/__tests__/css-classes.test.ts`가 두 시트가 같은 클래스를 정의하면 실패한다(로비는 `lb-` 접두사).
+1. **토큰만 쓴다.** 색, 글꼴, 간격, 반경, 시간은 모두 `var(--…)`. CSS에 hex, `rgb()`, 글꼴 이름을 직접 쓰지 않는다(`themes.test.ts`가 `app.css`와 `game.css`를 검사한다). **스타일시트마다 클래스 이름은 한 곳에서만 정의한다**: `client/app/__tests__/css-classes.test.ts`가 두 시트가 같은 클래스를 정의하면 실패한다(로비는 `lb-` 접두사, 게임 화면의 틀 클래스는 `game.css`가 갖고 `hud.css`는 그 안쪽만 다듬는다).
 2. **캔버스는 토큰을 읽는다.** `token('--piece-t')`처럼 읽고, `subscribeTheme`로 테마가 바뀌면 다시 읽는다. 조각은 hex, 고스트는 `rgba()`다.
 3. **새 색이 필요하면** `tokens.css`의 세 블록에 모두 넣고, 글자라면 4.5:1, 테두리, 링, 칸이라면 3:1 대비 쌍을 `themes.test.ts`에 더한다.
 4. **모든 컨트롤은 여덟 상태**(기본, hover, `:focus-visible`, `:active`, disabled, 로딩 `aria-busy`, 오류 `aria-invalid`, 성공)를 가진다. `app.css`의 `.btn`, `.input`, `.select`, `.segmented`, `.check`, `.switch`를 쓰면 이미 갖춰져 있다.
@@ -94,7 +94,7 @@
 
 ## 9. Hallmark 감사 결과 (디자인 패스, 2026-12-18)
 
-정적 검사(`sloplint --scope app --genre playful`, tokens.css, app.css, HomeScreen, RoomScreen, hud/*): **0 FAIL, 0 REFLEX, 0 WARN.** 렌더 검사(1280×800, 1440×900, 1920×1080, 375 전체; `/`, `/?shell=room`, `/?shell=game`, `&overlay=result`, `/?lang=en`, night 테마)도 마지막에 깨끗했다. paper와 neon의 대비는 렌더 대신 `themes.test.ts`가 토큰 단위로 검사한다.
+정적 검사(`sloplint --scope app --genre playful`, tokens.css, app.css, game.css, HomeScreen, RoomScreen, hud/*): **0 FAIL, 0 REFLEX, 0 WARN.** 렌더 검사(1280×800, 1440×900, 1920×1080, 375 전체; `/`, `/?shell=room`, `/?shell=game`, `&overlay=result`, `/?lang=en`, night 테마)도 마지막에 깨끗했다. paper와 neon의 대비는 렌더 대신 `themes.test.ts`가 토큰 단위로 검사한다.
 
 고친 것:
 
