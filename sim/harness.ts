@@ -234,7 +234,7 @@ function collect(cfg: MatchConfig, bots: BotClient[], env: Env, x: { ended: bool
       halfReceive: h.receive === 0.5,
       seat: i,
       roundWins: finalWins[id] ?? 0,
-      matchWinner: !!b.matchWinner && b.matchWinner === host.matchWinner && id === host.matchWinner,
+      matchWinner: !!id && id === host.matchWinner,
       sent,
       survivedMs: survived,
       garbageReceived: [...b.rounds.values()].reduce((a, r) => a + r.garbageReceived, 0),
