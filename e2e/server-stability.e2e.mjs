@@ -6,33 +6,15 @@ import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { browserSocket } from '../client/net/connection.ts';
 import { wsTransport } from '../server/app.ts';
-import { Hub } from '../server/hub.ts';
-import { createRoomService } from '../server/rooms/index.ts';
-import { Bot, seeded } from '../server/__tests__/rooms-harness.ts';
+import { Bot, checkBooks, seeded, server } from '../server/__tests__/rooms-harness.ts';
 import { MAX_MESSAGE_BYTES, PROTOCOL_VERSION, realClock, RECONNECT_GRACE_MS, WS_PATH } from '../shared/index.ts';
 import { assert, done, onExit, test } from './lib.mjs';
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const listen = (server) => new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server.address().port)));
 
-// --- The game server, with a wiretap on the room service ------------------------------------------------------
-const logs = [];
-const attacksSeen = new Map();
-let hub;
-const registry = createRoomService(() => hub, (l) => logs.push(l));
-hub = new Hub({
-  rooms: {
-    ...registry,
-    handle(s, msg) {
-      if (msg.t === 'attack') {
-        if (!attacksSeen.has(s.id)) attacksSeen.set(s.id, []);
-        attacksSeen.get(s.id).push(msg.seq);
-      }
-      registry.handle(s, msg);
-    },
-  },
-  log: (l) => logs.push(l),
-});
+// --- The game server (real clock), with a wiretap on the room service (rooms-harness.ts) ------------------------
+const { hub, registry, tap, logs } = server({ clock: realClock, seed: 11 });
 const http = createServer();
 const wss = new WebSocketServer({ server: http, path: WS_PATH, maxPayload: MAX_MESSAGE_BYTES * 2 });
 wss.on('connection', (ws) => hub.connect(wsTransport(ws)));
@@ -124,16 +106,7 @@ const waitFor = async (cond, ms, what) => {
   throw new Error(`timed out: ${what}`);
 };
 
-function books(bots) {
-  let received = 0;
-  for (const b of bots) {
-    const seen = attacksSeen.get(b.id) ?? [];
-    assert(JSON.stringify(seen) === JSON.stringify(b.sentSeqs), `${b.name} (${b.id}): server saw ${seen.length} attacks, client sent ${b.sentSeqs.length}`);
-    assert(b.dupGarbage === 0, `${b.name}: duplicate garbage`);
-    received += b.garbageLines;
-  }
-  return received;
-}
+const books = (bots) => checkBooks(tap, registry.totals().garbageLines, bots);
 
 const ROOMS = 12;
 const report = {};
@@ -164,9 +137,8 @@ await test(`${ROOMS} rooms x 6 players over real sockets with latency, jitter an
   for (const b of everyone) b.halt();
   await waitFor(() => everyone.every((b) => b.conn.state.status === 'connected'), 15_000, 'everyone reconnected');
   await sleep(3000);
-  const received = books(everyone);
+  const b = books(everyone);
   const t = registry.totals();
-  assert(received === t.garbageLines, `garbage routed ${t.garbageLines} != received ${received}`);
   for (const r of rooms) {
     const ids = new Set(r.bots.map((b) => b.id));
     for (const b of r.bots) for (const g of b.of('garbage')) assert(ids.has(g.from), 'garbage from another room');
@@ -174,36 +146,38 @@ await test(`${ROOMS} rooms x 6 players over real sockets with latency, jitter an
     assert(winners.size === 1, `room ${r.code}: everyone agrees on the winner`);
   }
   const resumes = everyone.reduce((n, b) => n + b.of('welcome').filter((w) => w.resumed).length, 0);
-  Object.assign(report, { rooms: ROOMS, players: everyone.length, kills, resumes, rounds: t.rounds, attacks: t.attacks, garbageMsgs: t.garbageMsgs, garbageLines: t.garbageLines, received });
+  Object.assign(report, { rooms: ROOMS, players: everyone.length, kills, resumes, rounds: t.rounds, attacks: t.attacks, garbageMsgs: t.garbageMsgs, garbageLines: t.garbageLines, received: b.receivedLines, lapsedSeats: b.lapsedSeats });
   for (const b of everyone) b.conn.leave();
   await waitFor(() => registry.roomCount === 0 && hub.sessionCount === 0, 15_000, 'rooms and sessions gone after everyone left');
 });
 
-await test('past the 10 s grace over real sockets: out for the round, back for the next; host killed mid-round migrates', async () => {
-  const { bots, host } = await openRoom('G', 2);
+await test('past the 10 s grace over real sockets: out of the round and the room, joins again for the next round; host killed mid-round migrates', async () => {
+  const { bots, host, code } = await openRoom('G', 2);
   for (const b of bots) b.halt();
   // Nobody dies on their own: the round only ends when we say so.
   await waitFor(() => host.room?.phase === 'playing', 10_000, 'playing');
   const gone = bots[2];
+  const goneId = gone.id;
   gone.goOffline();
   host.goOffline();
   await sleep(RECONNECT_GRACE_MS + 1500);
   // The earliest joiner still connected (lowest seat: seats follow join order) is the new host.
-  const firstSeat = bots[3].room.players.filter((p) => p.id !== host.id && p.id !== gone.id).sort((a, b) => a.seat - b.seat)[0];
-  const other = bots.find((b) => b.id === firstSeat.id);
+  const rest = bots.filter((b) => b !== gone && b !== host);
+  const firstSeat = rest[0].room.players.slice().sort((a, b) => a.seat - b.seat)[0];
+  const other = rest.find((b) => b.id === firstSeat.id);
+  assert(other, `first seat ${firstSeat.id} is one of the remaining players`);
   assert(other.room.hostId === other.id, `host migrated to ${other.room.hostId}, expected ${other.id}`);
-  assert(other.of('dead').some((d) => d.player === gone.id), 'the lapsed player was eliminated');
-  const resumesBefore = gone.of('resume').length;
+  assert(other.of('dead').some((d) => d.player === goneId), 'the lapsed player was eliminated');
+  assert(!other.room.players.some((p) => p.id === goneId || p.id === host.id), 'lapsed seats are free');
+  assert(gone.conn.state.status === 'lost' && gone.conn.lostRoom?.code === code, 'the client gave up and offers the room');
   gone.goOnline();
-  await waitFor(() => gone.of('resume').length > resumesBefore, 10_000, 'lapsed player back');
-  assert(gone.of('welcome').at(-1).resumed, 'resumed the same seat');
-  assert(gone.of('resume').at(-1).round?.alive.includes(gone.id) === false, 'resume snapshot shows it out');
+  gone.conn.join(code, gone.name);
+  await waitFor(() => gone.me?.waiting === true, 10_000, 'joined again, waiting for the next round');
   // End the round: everyone still alive but `other` tops out.
-  for (const b of bots) if (b !== other && b !== gone && b !== host) b.send({ t: 'dead', at: 1 });
+  for (const b of rest) if (b !== other) b.send({ t: 'dead', at: 1 });
   await waitFor(() => other.of('roundEnd').length > 0, 10_000, 'round end');
   assert(other.of('roundEnd')[0].winner === other.id, 'last one standing won');
-  await waitFor(() => gone.of('start').length >= 2, 15_000, 'next round');
-  assert(gone.of('start').at(-1).players.includes(gone.id), 'the lapsed player plays the next round');
+  await waitFor(() => gone.of('start').some((st) => st.players.includes(gone.id)), 15_000, 'the player who came back plays the next round');
   for (const b of bots) b.conn.leave();
 });
 

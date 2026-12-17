@@ -26,7 +26,12 @@ export interface RoomRegistry extends RoomService {
 export { Room } from './room.ts';
 export type { RoomStats } from './room.ts';
 
-export function createRoomService(getHub: () => Hub, log: (l: string) => void, opts: RoomServiceOptions = {}): RoomRegistry {
+/**
+ * The third argument is a Clock (the sim lane's virtual time) or options with one; every room timer and "now" comes
+ * from it. Declared without a default so `createRoomService.length === 3` (sim/harness.ts checks that).
+ */
+export function createRoomService(getHub: () => Hub, log: (l: string) => void, clockOrOpts?: Clock | RoomServiceOptions): RoomRegistry {
+  const opts: RoomServiceOptions = !clockOrOpts ? {} : 'now' in clockOrOpts ? { clock: clockOrOpts } : clockOrOpts;
   const rooms = new Map<string, Room>();
   const random = opts.random ?? Math.random;
   const clock: Clock = opts.clock ?? {

@@ -103,7 +103,6 @@ describe('rooms stability: 6-player matches under link faults', () => {
       }
     }
     settle(srv, bots, 30_000);
-    if (!bots[0].of('matchEnd').length) console.log('DEBUG', JSON.stringify({ totals: srv.registry.totals(), rooms: srv.registry.roomCount, bots: bots.map((b) => [b.name, b.id, b.conn.state.status, b.room?.phase, b.identities.length, b.roundEnds]), logs: srv.logs.slice(-30) }));
     expect(bots[0].of('matchEnd').length).toBeGreaterThan(0);
     expect(lapses).toBeGreaterThanOrEqual(2);
     expect(srv.logs.some((l) => l.includes('lapsed'))).toBe(true);
