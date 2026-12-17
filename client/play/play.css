@@ -23,7 +23,7 @@
   flex: 0 0 auto;
   min-width: calc(var(--mini, 20px) * 4);
 }
-.playfield .label {
+.playfield-label {
   margin: 0;
   font-size: 0.75rem;
   font-weight: 600;

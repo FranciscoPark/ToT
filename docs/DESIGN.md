@@ -85,7 +85,7 @@
 
 ## 8. 레인 규칙
 
-1. **토큰만 쓴다.** 색, 글꼴, 간격, 반경, 시간은 모두 `var(--…)`. CSS에 hex, `rgb()`, 글꼴 이름을 직접 쓰지 않는다(`themes.test.ts`가 `app.css`와 `game.css`를 검사한다).
+1. **토큰만 쓴다.** 색, 글꼴, 간격, 반경, 시간은 모두 `var(--…)`. CSS에 hex, `rgb()`, 글꼴 이름을 직접 쓰지 않는다(`themes.test.ts`가 `app.css`와 `game.css`를 검사한다). **스타일시트마다 클래스 이름은 한 곳에서만 정의한다**: `client/app/__tests__/css-classes.test.ts`가 두 시트가 같은 클래스를 정의하면 실패한다(로비는 `lb-` 접두사, 게임 화면의 틀 클래스는 `game.css`가 갖고 `hud.css`는 그 안쪽만 다듬는다).
 2. **캔버스는 토큰을 읽는다.** `token('--piece-t')`처럼 읽고, `subscribeTheme`로 테마가 바뀌면 다시 읽는다. 조각은 hex, 고스트는 `rgba()`다.
 3. **새 색이 필요하면** `tokens.css`의 세 블록에 모두 넣고, 글자라면 4.5:1, 테두리, 링, 칸이라면 3:1 대비 쌍을 `themes.test.ts`에 더한다.
 4. **모든 컨트롤은 여덟 상태**(기본, hover, `:focus-visible`, `:active`, disabled, 로딩 `aria-busy`, 오류 `aria-invalid`, 성공)를 가진다. `app.css`의 `.btn`, `.input`, `.select`, `.segmented`, `.check`, `.switch`를 쓰면 이미 갖춰져 있다.

@@ -319,7 +319,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
   return (
     <div className="playfield" data-testid="playfield" data-mode={mode} ref={rootRef}>
       <aside className="playfield-side playfield-hold">
-        <h2 className="label">{t('play.hold')}</h2>
+        <h2 className="label playfield-label">{t('play.hold')}</h2>
         <canvas ref={holdRef} className="slot-canvas" aria-label={t('play.hold')} />
         <button type="button" className="play-mute" aria-pressed={muted} onClick={() => setMuted(!muted)}>
           {muted ? t('play.unmute') : t('play.mute')}
@@ -354,7 +354,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
         </div>
       </div>
       <aside className="playfield-side playfield-next">
-        <h2 className="label">{t('play.next')}</h2>
+        <h2 className="label playfield-label">{t('play.next')}</h2>
         <canvas ref={nextRef} className="slot-canvas" aria-label={t('play.next')} />
       </aside>
     </div>
