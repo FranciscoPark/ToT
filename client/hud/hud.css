@@ -58,6 +58,21 @@
 .game-screen > .game-center:has(.spectator-view) { grid-column: 1 / -1; width: 100%; }
 .game-screen:has(.spectator-view) > .opponent-rail { display: none; }
 .game-screen .spectator-view { --spec-w: min(calc(100cqw / var(--n, 2) - var(--space-lg)), calc((100cqh - 9rem) / 2)); display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: var(--space-md); align-content: center; justify-items: stretch; width: 100%; height: 100%; }
+.game-screen:has(.watch-view) > .opponent-rail { display: none; }
+.game-screen > .watch-view { grid-column: 1 / -1; grid-row: 2; z-index: var(--z-raised); background: var(--bg); }
+.game-screen .watch-view { --spec-w: min(calc(100cqw / (var(--n, 2) + 0.45) - var(--space-lg)), calc((100cqh - 9rem) / 2)); display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)) minmax(0, 0.45fr); gap: var(--space-md); align-content: center; width: 100%; height: 100%; padding-inline: var(--space-sm); box-sizing: border-box; }
+.spec[data-target='true'] .opp-frame { outline: var(--target-width) solid var(--target); outline-offset: var(--edge); }
+.spec[data-target='true'] .opp-name { color: var(--target); }
+.spec[data-targets-me='true'] .spec-aim { color: var(--incoming); font-weight: var(--weight-strong); }
+.own-card { opacity: 0.7; }
+.own-card .spec-head, .own-card .own-card-board { width: calc(var(--spec-w) * 0.45); }
+.own-card-board { position: relative; margin-inline: auto; aspect-ratio: 1 / 2; border-radius: var(--radius-cell); outline: var(--rule) solid var(--line); background: var(--board); overflow: hidden; }
+.own-card-board canvas { display: block; width: 100%; height: 100%; opacity: 0.5; }
+.ko-beat { background: transparent; }
+.ko-beat-card { display: grid; gap: var(--space-2xs); min-width: 0; padding: var(--space-md) var(--space-xl); border-color: var(--danger); background: var(--surface); }
+.ko-beat-ko { font-size: var(--text-3xl); font-weight: var(--weight-display); color: var(--danger); line-height: 1; }
+.ko-beat-place { font-size: var(--text-2xl); font-weight: var(--weight-display); }
+.ko-beat-card .hud-card-foot { margin: 0; }
 .spec { margin: 0; display: grid; gap: var(--space-2xs); align-content: center; min-width: 0; }
 .spec-head { display: grid; gap: var(--space-3xs); justify-items: center; width: var(--spec-w); margin-inline: auto; text-align: center; }
 .spec[data-out='true'] .hud-board-colour { opacity: 0.45; }

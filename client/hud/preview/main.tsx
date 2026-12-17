@@ -8,7 +8,7 @@ import '../../theme/tokens.css';
 import '../../app/app.css';
 import { applyScenario, emitTo, scenario, type ScenarioOptions } from './fixtures.ts';
 import { startStress } from './stress.ts';
-import type { ServerMsg } from '../../../shared/index.ts';
+import type { RoomPhase, ServerMsg } from '../../../shared/index.ts';
 
 /*
  * Preview page for the HUD browser tests (e2e/hud-*.e2e.mjs): the real GameScreen over the real store, fed fake
@@ -20,6 +20,7 @@ Object.assign(window, {
     apply: (o: ScenarioOptions) => applyScenario(store, scenario(o)),
     emit: (m: ServerMsg) => emitTo(store, m),
     local: (p: Parameters<typeof store.setLocal>[0]) => store.setLocal(p),
+    phase: (p: RoomPhase) => emitTo(store, { t: 'room', room: { ...store.get().room!, phase: p } }),
     stress: (o: Parameters<typeof startStress>[1]) => startStress(store, o),
     lang: (l: Lang) => setLang(l),
     theme: (t: ThemeId) => setTheme(t),

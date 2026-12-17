@@ -3,6 +3,7 @@ import { store, useStore } from '../store/store.ts';
 import { getTally } from '../lobby/tally.ts';
 import { overlayOf, type OverlayVM, type RankRow } from './model.ts';
 import { useNow } from './useNow.ts';
+import { WatchLayer } from './WatchView.tsx';
 import './hud.css';
 
 function Ranking({ rows, t }: { rows: RankRow[]; t: T }) {
@@ -86,6 +87,9 @@ export function RoundOverlay() {
   const now = useNow(phase === 'countdown' || phase === 'roundEnd' || justStarted, 100);
   const o = overlayOf({ room, round, me, roundEnd, matchEnd }, now, (ms) => store.conn.toLocal(ms), getTally());
   return (
-    <OverlayView o={o} t={t} />
+    <>
+      <WatchLayer />
+      <OverlayView o={o} t={t} />
+    </>
   );
 }
