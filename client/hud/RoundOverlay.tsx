@@ -1,6 +1,6 @@
 import { useI18n, type T } from '../i18n/index.ts';
 import { store, useStore } from '../store/store.ts';
-import { iAmOut, myPlace, overlayOf, type OverlayVM, type RankRow } from './model.ts';
+import { overlayOf, type OverlayVM, type RankRow } from './model.ts';
 import { useNow } from './useNow.ts';
 import './hud.css';
 
@@ -33,33 +33,33 @@ export function OverlayView({ o, t }: { o: OverlayVM; t: T }) {
   switch (o.kind) {
     case 'countdown':
       return (
-        <div className="overlay overlay-count" data-testid="countdown" role="status" aria-live="assertive">
-          <span className="count-n" key={o.n}>
+        <div className="hud-overlay" data-testid="countdown" role="status" aria-live="assertive">
+          <span className="hud-count" key={o.n}>
             {o.n}
           </span>
         </div>
       );
     case 'go':
       return (
-        <div className="overlay overlay-count" data-testid="go" aria-hidden="true">
-          <span className="count-n count-go">{t('hud.go')}</span>
+        <div className="hud-overlay" data-testid="go" aria-hidden="true">
+          <span className="hud-count hud-count-go">{t('hud.go')}</span>
         </div>
       );
     case 'round':
       return (
-        <div className="overlay overlay-card" data-testid="round-result" role="dialog" aria-label={t('hud.roundResult')}>
-          <div className="card">
+        <div className="hud-overlay hud-overlay-card" data-testid="round-result" role="dialog" aria-label={t('hud.roundResult')}>
+          <div className="hud-card">
             <h2>{o.winner ? t('hud.roundWinner', { name: o.winner }) : t('hud.draw')}</h2>
             <Ranking rows={o.rows} t={t} />
-            <p className="card-foot">{o.matchOver ? t('hud.matchOver') : o.nextInSec !== null ? t('hud.nextRound', { n: o.nextInSec }) : ''}</p>
+            <p className="hud-card-foot">{o.matchOver ? t('hud.matchOver') : o.nextInSec !== null ? t('hud.nextRound', { n: o.nextInSec }) : ''}</p>
           </div>
         </div>
       );
     case 'match':
       return (
-        <div className="overlay overlay-card" data-testid="match-result" role="dialog" aria-label={t('hud.matchResult')}>
-          <div className="card card-match">
-            <p className="card-kicker">{t('hud.matchResult')}</p>
+        <div className="hud-overlay hud-overlay-card" data-testid="match-result" role="dialog" aria-label={t('hud.matchResult')}>
+          <div className="hud-card hud-card-match">
+            <p className="hud-card-kicker">{t('hud.matchResult')}</p>
             <h2>{t('hud.matchWinner', { name: o.winner })}</h2>
             {o.rows.length > 0 && <Ranking rows={o.rows} t={t} />}
           </div>
@@ -73,22 +73,18 @@ export function OverlayView({ o, t }: { o: OverlayVM; t: T }) {
 /** Countdown, "go", KO banner, round result (5 s) and match result overlays. */
 export function RoundOverlay() {
   const { t } = useI18n();
-  const state = useStore((s) => s);
-  const phase = state.room?.phase;
-  const now = useNow(phase === 'countdown' || phase === 'playing' || phase === 'roundEnd', 100);
-  const o = overlayOf(state, now, (ms) => store.conn.toLocal(ms));
-  const out = iAmOut(state) && phase === 'playing' && o.kind === 'none';
-  const place = myPlace(state);
+  const room = useStore((s) => s.room);
+  const round = useStore((s) => s.round);
+  const me = useStore((s) => s.me);
+  const roundEnd = useStore((s) => s.roundEnd);
+  const matchEnd = useStore((s) => s.matchEnd);
+  const phase = room?.phase;
+  // Ticks only while something time-based can be on screen: the countdown, the result's own countdown, and the
+  // first moments of a round ("go"). A round in full swing does not re-render this at all.
+  const justStarted = phase === 'playing' && !!round && Date.now() - store.conn.toLocal(round.startAt) < 1500;
+  const now = useNow(phase === 'countdown' || phase === 'roundEnd' || justStarted, 100);
+  const o = overlayOf({ room, round, me, roundEnd, matchEnd }, now, (ms) => store.conn.toLocal(ms));
   return (
-    <>
-      <OverlayView o={o} t={t} />
-      {out && (
-        <div className="ko-banner" data-testid="ko" role="status">
-          <span className="ko-label">KO</span>
-          {place !== null && <span className="ko-place">{t('hud.place', { n: place })}</span>}
-          <span className="ko-note">{t('hud.koWatching')}</span>
-        </div>
-      )}
-    </>
+    <OverlayView o={o} t={t} />
   );
 }

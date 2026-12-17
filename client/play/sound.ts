@@ -49,6 +49,18 @@ export function unlockAudio(): void {
   }
 }
 
+// Create the context at the first click or key anywhere (the lobby buttons come before any round), so the first key
+// press in a game never pays for opening the audio device (measured: a 100-350 ms stall on that press).
+if (typeof window !== 'undefined') {
+  const early = () => {
+    window.removeEventListener('pointerdown', early, true);
+    window.removeEventListener('keydown', early, true);
+    unlockAudio();
+  };
+  window.addEventListener('pointerdown', early, true);
+  window.addEventListener('keydown', early, true);
+}
+
 interface Tone {
   f: number;
   /** End frequency (slide). */

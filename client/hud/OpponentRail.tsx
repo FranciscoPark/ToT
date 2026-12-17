@@ -1,12 +1,14 @@
+import { memo, useMemo } from 'react';
 import { useI18n, type T } from '../i18n/index.ts';
 import { send, useStore } from '../store/store.ts';
 import { MiniBoard } from './MiniBoard.tsx';
-import { iAmOut, railOpponents, type OpponentVM } from './model.ts';
+import { boardPath, railOpponents, type OpponentVM } from './model.ts';
 import './hud.css';
 
 /** One opponent: nickname, wins, monochrome board; outlined when I aim at them, arrow when they aim at me, dimmed with rank when out. */
-export function OpponentCard({ o, t, selectable }: { o: OpponentVM; t: T; selectable: boolean }) {
+function CardView({ o, t, selectable }: { o: OpponentVM; t: T; selectable: boolean }) {
   const out = o.place !== null;
+  const path = useMemo(() => boardPath(o.cells), [o.cells]);
   return (
     <button
       type="button"
@@ -18,16 +20,16 @@ export function OpponentCard({ o, t, selectable }: { o: OpponentVM; t: T; select
       data-offline={!o.connected}
       disabled={!selectable || out}
       aria-pressed={o.isTarget}
-      aria-label={`${o.name}${o.key ? ` (${o.key})` : ''}`}
+      aria-label={`${o.name}${o.hotkey ? ` (${o.hotkey})` : ''}`}
       onClick={() => send({ t: 'target', mode: 'manual', player: o.id })}
     >
       <span className="opp-head">
-        {o.key !== null && <kbd className="opp-key">{o.key}</kbd>}
-        <span className="opp-name">{o.name}</span>
+        {o.hotkey !== null && <kbd className="opp-key">{o.hotkey}</kbd>}
         <span className="opp-wins">{t('hud.wins', { n: o.wins })}</span>
       </span>
+      <span className="opp-name" title={o.name}>{o.name}</span>
       <span className="opp-frame">
-        <MiniBoard cells={o.cells} />
+        <MiniBoard path={path} empty={!o.cells} />
         {o.targetsMe && (
           <svg className="opp-arrow" viewBox="0 0 12 12" role="img" aria-label={t('hud.targetsYou')} data-testid="arrow">
             <path d="M1 1 L11 6 L1 11 L4 6 Z" />
@@ -46,16 +48,29 @@ export function OpponentCard({ o, t, selectable }: { o: OpponentVM; t: T; select
   );
 }
 
+/** Re-renders only when this opponent's own numbers or board change (props are spread so memo can compare them). */
+const Card = memo(function Card(p: OpponentVM & { t: T; selectable: boolean }) {
+  const { t, selectable, ...o } = p;
+  return <CardView o={o} t={t} selectable={selectable} />;
+});
+export const OpponentCard = CardView;
+
 /** Left rail: the first 2 opponents by seat; right rail: the next 3. A spectator has no rails (SpectatorView shows everyone). */
 export function OpponentRail({ side }: { side: 'left' | 'right' }) {
   const { t } = useI18n();
-  const state = useStore((s) => s);
-  const list = railOpponents(state, side);
-  const canAim = !!state.me && !state.me.spectator && (state.round?.settings.allowedTargeting.includes('manual') ?? false) && !iAmOut(state);
+  const room = useStore((s) => s.room);
+  const round = useStore((s) => s.round);
+  const me = useStore((s) => s.me);
+  const boards = useStore((s) => s.boards);
+  const targets = useStore((s) => s.targets);
+  const places = useStore((s) => s.places);
+  const dead = useStore((s) => s.local.dead);
+  const list = useMemo(() => railOpponents({ room, round, me, boards, targets, places }, side), [room, round, me, boards, targets, places, side]);
+  const canAim = !!me && !me.spectator && (round?.settings.allowedTargeting.includes('manual') ?? false) && !dead && !(me && places[me.id] !== undefined);
   return (
     <aside className={`opponent-rail opponent-rail-${side}`} data-side={side} data-count={list.length}>
       {list.map((o) => (
-        <OpponentCard key={o.id} o={o} t={t} selectable={canAim} />
+        <Card key={o.id} {...o} t={t} selectable={canAim} />
       ))}
     </aside>
   );

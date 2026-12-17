@@ -15,7 +15,7 @@ export interface OpponentVM {
   name: string;
   wins: number;
   /** Number key (1-5) that targets this opponent; null for a spectator's view or past 5. */
-  key: number | null;
+  hotkey: number | null;
   cells: VisibleBoard | null;
   pending: number;
   connected: boolean;
@@ -29,19 +29,23 @@ export interface OpponentVM {
   aimsAt: string | null;
 }
 
+/** The slices of the store the rails read (components subscribe to just these, so a board update elsewhere or a
+ * `local` publish never re-renders them). */
+export type RailState = Pick<ClientState, 'room' | 'round' | 'me' | 'boards' | 'targets' | 'places'>;
+
 /** Players taking part in the round, by seat (the room's seated players when no round is known yet). */
-function participants(s: ClientState): PlayerView[] {
+function participants(s: RailState): PlayerView[] {
   const players = [...(s.room?.players ?? [])].sort((a, b) => a.seat - b.seat);
   const inRound = s.round?.players;
   return inRound ? players.filter((p) => inRound.includes(p.id)) : players.filter((p) => !p.waiting);
 }
 
-export function isSpectator(s: ClientState): boolean {
+export function isSpectator(s: Pick<ClientState, 'me'>): boolean {
   return s.me?.spectator ?? false;
 }
 
 /** Everyone but me (everyone for a spectator), in seat order, as the rails draw them. */
-export function opponents(s: ClientState): OpponentVM[] {
+export function opponents(s: RailState): OpponentVM[] {
   const meId = s.me?.id;
   const names = new Map((s.room?.players ?? []).map((p) => [p.id, p.name]));
   const mine = meId ? s.targets[meId] ?? null : null;
@@ -56,7 +60,7 @@ export function opponents(s: ClientState): OpponentVM[] {
         id: p.id,
         name: p.name,
         wins: p.wins,
-        key: !isSpectator(s) && ++key <= 5 ? key : null,
+        hotkey: !isSpectator(s) && ++key <= 5 ? key : null,
         cells: board?.cells ?? null,
         pending: board?.pending ?? 0,
         connected: p.connected,
@@ -68,7 +72,7 @@ export function opponents(s: ClientState): OpponentVM[] {
     });
 }
 
-export function railOpponents(s: ClientState, side: 'left' | 'right'): OpponentVM[] {
+export function railOpponents(s: RailState, side: 'left' | 'right'): OpponentVM[] {
   if (isSpectator(s)) return [];
   const all = opponents(s);
   return side === 'left' ? all.slice(0, LEFT_SLOTS) : all.slice(LEFT_SLOTS, LEFT_SLOTS + RIGHT_SLOTS);
@@ -106,18 +110,20 @@ export const isGarbageCell = (c: number) => c === GARBAGE;
 
 // -- Mine ------------------------------------------------------------------------------------------------------
 
-export function meView(s: ClientState): PlayerView | null {
+export function meView(s: Pick<ClientState, 'room' | 'me'>): PlayerView | null {
   return s.room?.players.find((p) => p.id === s.me?.id) ?? null;
 }
 
 /** My place when I am out this round (by the server's `dead` message, or my own board topping out). */
-export function myPlace(s: ClientState): number | null {
+export function myPlace(s: Pick<ClientState, 'me' | 'places'>): number | null {
   const id = s.me?.id;
   if (!id) return null;
   return s.places[id] ?? null;
 }
 
-export function iAmOut(s: ClientState): boolean {
+export type OutState = Pick<ClientState, 'me' | 'places'> & { local: { dead: boolean } };
+
+export function iAmOut(s: OutState): boolean {
   return !isSpectator(s) && (s.local.dead || myPlace(s) !== null);
 }
 
@@ -144,7 +150,7 @@ export function formatClock(ms: number): string {
 }
 
 /** Elapsed ms of the round at local time `now`; frozen at the winner's survival time once the round has ended. */
-export function elapsedMs(s: ClientState, now: number, toLocal: (serverMs: number) => number): number {
+export function elapsedMs(s: Pick<ClientState, 'room' | 'round' | 'roundEnd'>, now: number, toLocal: (serverMs: number) => number): number {
   const re = s.roundEnd;
   if (s.room?.phase === 'roundEnd' && re && re.round === s.round?.round) return Math.max(0, ...re.standings.map((x) => x.survivedMs));
   if (!s.round || s.room?.phase === 'countdown') return 0;
@@ -161,7 +167,14 @@ export interface TopBarVM {
   mode: TargetMode | null;
 }
 
-export function topBarOf(s: ClientState, elapsed: number): TopBarVM {
+export type TopState = Pick<ClientState, 'room' | 'round' | 'me' | 'places'> & { local: { dead: boolean } };
+
+/** Sudden-death stage shown in the bar: only while a round is on (or just ended). */
+export function stageFor(phase: string | undefined, elapsed: number): number {
+  return phase === 'playing' || phase === 'roundEnd' ? suddenDeathStage(elapsed) : 0;
+}
+
+export function topBarOf(s: TopState, elapsed: number): TopBarVM {
   const me = meView(s);
   const allowed = s.round?.settings.allowedTargeting ?? s.room?.settings.allowedTargeting ?? [];
   const canPick = !!me && !isSpectator(s) && allowed.length > 1 && !iAmOut(s);
@@ -169,7 +182,7 @@ export function topBarOf(s: ClientState, elapsed: number): TopBarVM {
     code: s.room?.code ?? '',
     round: s.room?.round ?? 0,
     clock: formatClock(elapsed),
-    stage: s.room?.phase === 'playing' || s.room?.phase === 'roundEnd' ? suddenDeathStage(elapsed) : 0,
+    stage: stageFor(s.room?.phase, elapsed),
     modes: canPick ? allowed : [],
     mode: me?.targetMode ?? null,
   };
@@ -177,7 +190,7 @@ export function topBarOf(s: ClientState, elapsed: number): TopBarVM {
 
 export type BadgeVM = { kind: 'ok'; rttMs: number; quality: 'good' | 'fair' | 'poor' } | { kind: 'connecting' } | { kind: 'reconnecting'; seconds: number } | { kind: 'lost' } | { kind: 'idle' };
 
-export function badgeOf(s: ClientState, now: number): BadgeVM {
+export function badgeOf(s: Pick<ClientState, 'conn'>, now: number): BadgeVM {
   const c = s.conn;
   switch (c.status) {
     case 'connected':
@@ -213,14 +226,14 @@ export interface RankRow {
 
 const GO_MS = 700;
 
-function rowsOf(s: ClientState, standings: RoundStanding[], wins: Record<PlayerId, number>): RankRow[] {
+function rowsOf(s: Pick<ClientState, 'room' | 'me'>, standings: RoundStanding[], wins: Record<PlayerId, number>): RankRow[] {
   const names = new Map((s.room?.players ?? []).map((p) => [p.id, p.name]));
   return [...standings]
     .sort((a, b) => a.place - b.place)
     .map((r) => ({ id: r.player, name: names.get(r.player) ?? '?', place: r.place, sent: r.sent, wins: wins[r.player] ?? 0, me: r.player === s.me?.id }));
 }
 
-export function overlayOf(s: ClientState, now: number, toLocal: (serverMs: number) => number): OverlayVM {
+export function overlayOf(s: Pick<ClientState, 'room' | 'round' | 'me' | 'roundEnd' | 'matchEnd'>, now: number, toLocal: (serverMs: number) => number): OverlayVM {
   const phase = s.room?.phase;
   const nameOf = (id: PlayerId) => s.room?.players.find((p) => p.id === id)?.name ?? '?';
   if (s.matchEnd && (phase === 'roundEnd' || phase === 'matchEnd')) {

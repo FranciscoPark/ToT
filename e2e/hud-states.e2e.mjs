@@ -72,7 +72,7 @@ await test('6 players: 2 left, 3 right, arrows on those aiming at me, garbage me
   assert((await page.locator('[data-testid="garbage-meter"]').getAttribute('data-danger')) === 'false', 'calm at 4');
   await page.evaluate(() => window.__hud.local({ pending: 9 }));
   assert((await page.locator('[data-testid="garbage-meter"]').getAttribute('data-danger')) === 'true', 'red at 9');
-  const colour = await page.locator('.garbage-meter-fill').evaluate((e) => getComputedStyle(e).backgroundColor);
+  const colour = await page.locator('.garbage-meter').evaluate((e) => getComputedStyle(e, '::after').backgroundColor);
   assert(colour !== 'rgba(0, 0, 0, 0)', 'meter fill has a colour');
   await assertFits(page, '6p');
   await screenshot(page, 'hud-6p-danger');

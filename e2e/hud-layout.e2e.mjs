@@ -1,0 +1,89 @@
+// Layout of the versus screen: 4 viewports x 2..6 players, nothing overlapping, cut off or scrolling.
+// Uses the HUD preview page (real GameScreen + PlayField over fake store states). Screenshots: screenshots/layout-*.png.
+import { createServer } from 'vite';
+import { assert, done, launchBrowser, onExit, screenshot, test } from './lib.mjs';
+
+const root = new URL('../', import.meta.url).pathname;
+const vite = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
+await vite.listen();
+onExit(() => vite.close());
+const url = `http://127.0.0.1:${vite.httpServer.address().port}/client/hud/preview/index.html`;
+const browser = await launchBrowser();
+onExit(() => browser.close());
+
+const VIEWPORTS = [[1280, 720], [1366, 768], [1920, 1080], [2560, 1440]];
+
+function inspect() {
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height };
+  };
+  const vw = innerWidth;
+  const vh = innerHeight;
+  const things = [];
+  const add = (kind, el) => {
+    const b = box(el);
+    if (b.w > 0 && b.h > 0) things.push({ kind, name: el.getAttribute('data-testid') || el.className.toString().split(' ')[0], ...b });
+  };
+  document.querySelectorAll('.top-bar').forEach((e) => add('top', e));
+  document.querySelectorAll('.opp').forEach((e) => add('card', e));
+  document.querySelectorAll('.playfield-side, .board-canvas, .board-meter').forEach((e) => add('play', e));
+  const bad = [];
+  if (document.documentElement.scrollHeight > vh + 1) bad.push(`vertical scroll ${document.documentElement.scrollHeight}>${vh}`);
+  if (document.documentElement.scrollWidth > vw + 1) bad.push(`horizontal scroll ${document.documentElement.scrollWidth}>${vw}`);
+  for (const t of things) if (t.l < -1 || t.t < -1 || t.r > vw + 1 || t.b > vh + 1) bad.push(`${t.name} cut off [${[t.l, t.t, t.r, t.b].map(Math.round)}]`);
+  for (let i = 0; i < things.length; i++)
+    for (let j = i + 1; j < things.length; j++) {
+      const a = things[i];
+      const b = things[j];
+      if (a.kind === 'play' && b.kind === 'play') continue;
+      if (a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) bad.push(`${a.name} overlaps ${b.name}`);
+    }
+  // Top bar: every item inside the bar (nothing clipped at its top edge), room code a normal size.
+  const bar = document.querySelector('.top-bar');
+  if (bar) {
+    const bb = bar.getBoundingClientRect();
+    for (const el of bar.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && (r.top < bb.top - 1 || r.bottom > bb.bottom + 1)) bad.push(`top bar item ${el.className} sticks out [${Math.round(r.top)},${Math.round(r.bottom)}] of bar [${Math.round(bb.top)},${Math.round(bb.bottom)}]`);
+    }
+    if (bb.height > 80) bad.push(`top bar is ${Math.round(bb.height)}px tall`);
+  }
+  // Own board: the whole 20-row board is on screen, under the bar.
+  const cv = document.querySelector('.board-canvas');
+  if (cv && bar) {
+    const r = cv.getBoundingClientRect();
+    if (r.top < bar.getBoundingClientRect().bottom - 1) bad.push(`own board starts under the top bar (${Math.round(r.top)} < ${Math.round(bar.getBoundingClientRect().bottom)})`);
+    if (r.bottom > vh + 1) bad.push(`own board runs off the bottom (${Math.round(r.bottom)} > ${vh})`);
+    if (r.height / (r.width / 10) < 20) bad.push(`own board shows fewer than 20 rows (${(r.height / (r.width / 10)).toFixed(1)})`);
+  }
+  // Opponent boards: one size for all, and the whole nickname visible.
+  const sizes = new Set([...document.querySelectorAll('.opp-frame')].map((e) => Math.round(e.getBoundingClientRect().width)));
+  if (sizes.size > 1) bad.push(`opponent boards differ in size: ${[...sizes]}`);
+  document.querySelectorAll('.opp-name').forEach((n) => {
+    if (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1) bad.push(`nickname cut off (${n.textContent})`);
+  });
+  const cards = [...document.querySelectorAll('.opp-frame')].map((e) => Math.round(e.getBoundingClientRect().width));
+  return { bad, cards };
+}
+
+await test('no overlap or cut-off for 2-6 players at 1280x720, 1366x768, 1920x1080, 2560x1440', async () => {
+  const failures = [];
+  for (const [w, h] of VIEWPORTS) {
+    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    await page.goto(url);
+    await page.waitForSelector('[data-testid="top-bar"]');
+    for (const players of [2, 3, 4, 5, 6]) {
+      await page.evaluate((o) => window.__hud.apply(o), { players, longNames: players % 2 === 0, elapsedMs: 150_000, pending: 10, targets: Object.fromEntries([['p1', 'p2'], ...Array.from({ length: players - 1 }, (_, i) => [`p${i + 2}`, 'p1'])]) });
+      await page.waitForSelector('[data-testid="playfield"] canvas');
+      await page.waitForTimeout(150); // the play lane sizes its canvases in a resize callback
+      const r = await page.evaluate(inspect);
+      if (r.bad.length) failures.push(`${w}x${h} ${players}p: ${r.bad.join('; ')}`);
+      if (players === 6) await screenshot(page, `layout-${w}x${h}-6p`);
+      if (players === 2) await screenshot(page, `layout-${w}x${h}-2p`);
+    }
+    await page.close();
+  }
+  assert(failures.length === 0, `\n${failures.join('\n')}`);
+});
+await done();
