@@ -92,7 +92,7 @@ function play(tones: Tone[]): void {
   }
 }
 
-export type SoundName = 'move' | 'rotate' | 'hold' | 'land' | 'lock' | 'clear1' | 'clear2' | 'clear3' | 'clear4' | 'garbage' | 'topOut' | 'attack';
+export type SoundName = 'incoming' | 'move' | 'rotate' | 'hold' | 'land' | 'lock' | 'clear1' | 'clear2' | 'clear3' | 'clear4' | 'garbage' | 'topOut' | 'attack';
 
 const SOUNDS: Record<SoundName, Tone[]> = {
   move: [{ f: 520, ms: 28, type: 'triangle', gain: 0.03 }],
@@ -109,6 +109,7 @@ const SOUNDS: Record<SoundName, Tone[]> = {
     { f: 880, ms: 70, type: 'sawtooth', gain: 0.05, delay: 120 },
     { f: 1320, ms: 260, type: 'sawtooth', gain: 0.06, delay: 180 },
   ],
+  incoming: [{ f: 880, ms: 60, type: 'square', gain: 0.05 }, { f: 660, ms: 90, type: 'square', gain: 0.05, delay: 70 }],
   garbage: [{ f: 110, to: 60, ms: 160, type: 'sawtooth', gain: 0.08 }],
   attack: [{ f: 300, to: 900, ms: 120, type: 'sine', gain: 0.05 }],
   topOut: [{ f: 330, to: 90, ms: 700, type: 'sawtooth', gain: 0.08 }],
