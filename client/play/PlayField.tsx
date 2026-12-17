@@ -7,7 +7,7 @@ import { send, store, useStore } from '../store/store.ts';
 import { InputHandler } from './input.ts';
 import { PlayLoop } from './loop.ts';
 import { DRAWN_ROWS, drawBoard, drawSlot, type Effect, readPalette, rowsCompletedBy } from './render.ts';
-import { isMuted, playSound, setMuted, soundsFor, subscribeMuted, unlockAudio } from './sound.ts';
+import { isMuted, playSound, refreshSoundPrefs, setMuted, soundsFor, subscribeMuted, unlockAudio } from './sound.ts';
 import './play.css';
 
 export interface PlayFieldProps {
@@ -60,6 +60,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     const board = boardCanvas.getContext('2d')!;
     const hold = holdCanvas.getContext('2d')!;
     const next = nextCanvas.getContext('2d')!;
+    refreshSoundPrefs();
     const handling = loadHandling();
     const input = new InputHandler(handling);
     let pal = readPalette();
@@ -321,8 +322,12 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       <aside className="playfield-side playfield-hold">
         <h2 className="label playfield-label">{t('play.hold')}</h2>
         <canvas ref={holdRef} className="slot-canvas" aria-label={t('play.hold')} />
-        <button type="button" className="play-mute" aria-pressed={muted} onClick={() => setMuted(!muted)}>
-          {muted ? t('play.unmute') : t('play.mute')}
+        <button type="button" className="play-mute" aria-pressed={!muted} title={muted ? t('play.soundOn') : t('play.soundOff')} onClick={() => setMuted(!muted)}>
+          <svg className="play-mute-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor" />
+            {muted ? <path d="M11 5l4 6M15 5l-4 6" stroke="currentColor" strokeWidth="1.5" fill="none" /> : <path d="M11.5 5.5a3.5 3.5 0 0 1 0 5" stroke="currentColor" strokeWidth="1.5" fill="none" />}
+          </svg>
+          <span>{t('play.sound')}</span>
         </button>
       </aside>
       <div className="playfield-board" ref={areaRef}>

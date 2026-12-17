@@ -54,6 +54,9 @@
 }
 .board-meter > * { height: 100%; }
 .play-mute {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   margin-top: auto;
   padding: 0.35rem 0.7rem;
   font: inherit;
@@ -104,3 +107,6 @@
 
 /* Out of the round: the hold and next slots are no longer yours. */
 .playfield[data-dead="true"] .playfield-side .slot-canvas { opacity: 0.35; }
+
+/* Pressed = sound is on; the icon shows the state, the label is constant. */
+.play-mute[aria-pressed="false"] { opacity: 0.5; text-decoration: line-through; }

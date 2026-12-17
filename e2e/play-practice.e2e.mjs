@@ -107,6 +107,8 @@ await test('mute toggle', async () => {
   const before = await btn.getAttribute('aria-pressed');
   await btn.click();
   assert((await btn.getAttribute('aria-pressed')) !== before, 'aria-pressed flipped');
+  assert(JSON.parse(await page.evaluate(() => localStorage.getItem('tot.sound'))).muted === (before === 'true'), 'shares the settings screen mute (tot.sound)');
+  assert((await btn.innerText()).trim().length > 0 && (await btn.getAttribute('title')), 'visible label and an action title');
   await btn.click();
 });
 

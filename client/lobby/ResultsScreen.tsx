@@ -50,11 +50,11 @@ export function ResultsScreen() {
           </thead>
           <tbody>
             {rows.map((p, i) => (
-              <tr key={p.id} data-testid="result-row" data-name={p.name} className={p.id === winnerId ? 'winner' : undefined}>
+              <tr key={p.id} data-testid="result-row" data-name={p.name} className={[p.id === winnerId ? 'winner' : '', p.id === me.id ? 'me' : ''].filter(Boolean).join(' ') || undefined} aria-current={p.id === me.id ? 'true' : undefined}>
                 <td>{ranks[i]}</td>
                 <td>
                   {p.name}
-                  {p.id === me.id && <small className="you">{t('room.you')}</small>}
+                  {p.id === me.id && <span className="visually-hidden">{` (${t('room.you')})`}</span>}
                   {p.id === room.hostId && <b className="badge host">{t('room.host')}</b>}
                   {!p.connected && <b className="badge warn">{t('room.offline')}</b>}
                 </td>
