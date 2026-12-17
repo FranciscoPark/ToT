@@ -4,6 +4,8 @@ export const common = {
   'conn.connecting': 'Connecting…',
   'conn.reconnecting': 'Reconnecting… {seconds}s',
   'conn.lost': 'Connection lost',
+  'conn.heldRound': 'Out this round · seat held · reconnecting…',
+  'conn.heldSeat': 'Seat held · reconnecting…',
   'error.roomNotFound': 'No room with that code.',
   'error.nameTaken': 'Someone in the room already uses that name.',
   'error.nameInvalid': 'Enter a name of 1-12 characters.',

@@ -59,6 +59,10 @@ export const COUNTDOWN_MS = 3000;
 export const ROUND_RESULT_MS = 5000;
 /** A dropped player may come back this long; after that they are out for the round. */
 export const RECONNECT_GRACE_MS = 10_000;
+/** Past the grace the seat, nickname and wins stay held for the rest of the match; in the lobby for this long. */
+export const LOBBY_SEAT_HOLD_MS = 120_000;
+/** A held seat whose player stayed away for this many whole rounds in a row is released (no farming wins on an empty board). */
+export const MAX_ABSENT_ROUNDS = 2;
 /** Ping interval (both sides); a link silent for HEARTBEAT_TIMEOUT_MS is treated as dead and closed. */
 export const HEARTBEAT_MS = 1000;
 export const HEARTBEAT_TIMEOUT_MS = 4000;

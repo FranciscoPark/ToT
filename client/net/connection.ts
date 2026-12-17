@@ -31,16 +31,20 @@ export type ConnStatus =
   | 'idle'
   | 'connecting'
   | 'connected'
-  /** Link lost, trying again; `deadline` is when the server gives the seat up (RECONNECT_GRACE_MS). */
+  /**
+   * Link lost, trying again (with backoff, for as long as it takes). `deadline` is the end of the grace
+   * (RECONNECT_GRACE_MS): past it the player is out of the current round but the server holds the seat, name and
+   * wins (decision #24), so the client keeps trying.
+   */
   | 'reconnecting'
-  /** Gave up (grace over, or the server no longer knows the session). */
+  /** Gave up: the server answered that the seat is gone (unknown token or room). */
   | 'lost';
 
 export interface ConnState {
   status: ConnStatus;
   /** Last ping round trip in ms (0 before the first pong). */
   rttMs: number;
-  /** Local ms timestamp when the seat is given up while reconnecting, else null. */
+  /** Local ms timestamp when the grace ends while reconnecting (out of the current round after it), else null. */
   deadline: number | null;
 }
 
@@ -69,7 +73,6 @@ export class Connection {
   private intent: Intent | null = null;
   private session: { code: string; token: string; name: string } | null = null;
   private lost: { code: string; name: string } | null = null;
-  private graceTimer: unknown = null;
   private handlers = new Map<string, Set<(m: ServerMsg) => void>>();
   private stateCbs = new Set<(s: ConnState) => void>();
   private timer: unknown = null;
@@ -231,7 +234,6 @@ export class Connection {
         }
         this.welcomed = true;
         this.attempt = 0;
-        this.clock.clearTimeout(this.graceTimer);
         this.setState({ status: 'connected', rttMs: this.state.rttMs, deadline: null });
         this.ping();
         break;
@@ -271,18 +273,8 @@ export class Connection {
       this.setState({ ...this.state, status: 'lost', deadline: null });
       return;
     }
+    // Past the deadline the server still holds the seat (decision #24): keep trying until it says the seat is gone.
     const deadline = this.state.deadline ?? this.clock.now() + RECONNECT_GRACE_MS;
-    if (this.clock.now() > deadline) {
-      this.giveUp(true);
-      return;
-    }
-    if (this.state.status !== 'reconnecting') {
-      // Past the deadline the seat is gone for good: stop trying even if no attempt happens to fail then.
-      this.clock.clearTimeout(this.graceTimer);
-      this.graceTimer = this.clock.setTimeout(() => {
-        if (this.state.status === 'reconnecting') this.giveUp(true);
-      }, Math.max(0, deadline - this.clock.now()) + 1);
-    }
     this.setState({ status: 'reconnecting', rttMs: this.state.rttMs, deadline });
     const wait = RECONNECT_BACKOFF_MS[Math.min(this.attempt, RECONNECT_BACKOFF_MS.length - 1)];
     this.attempt++;
@@ -337,7 +329,6 @@ export class Connection {
   private stopTimers() {
     this.clock.clearTimeout(this.timer);
     this.clock.clearTimeout(this.retryTimer);
-    this.clock.clearTimeout(this.graceTimer);
     this.timer = null;
   }
 

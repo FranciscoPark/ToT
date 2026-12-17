@@ -8,7 +8,7 @@ import './hud.css';
 
 export function ConnBadge({ b, t }: { b: BadgeVM; t: T }) {
   const text =
-    b.kind === 'ok' ? t('hud.ping', { ms: b.rttMs }) : b.kind === 'reconnecting' ? t('conn.reconnecting', { seconds: b.seconds }) : b.kind === 'lost' ? t('conn.lost') : b.kind === 'connecting' ? t('conn.connecting') : '';
+    b.kind === 'ok' ? t('hud.ping', { ms: b.rttMs }) : b.kind === 'reconnecting' ? (b.seconds > 0 ? t('conn.reconnecting', { seconds: b.seconds }) : t('conn.heldSeat')) : b.kind === 'lost' ? t('conn.lost') : b.kind === 'connecting' ? t('conn.connecting') : '';
   return (
     <span className="conn-badge" role="status" data-testid="conn-badge" data-kind={b.kind} data-quality={b.kind === 'ok' ? b.quality : undefined}>
       <span className="conn-dot" aria-hidden="true" />

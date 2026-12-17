@@ -10,6 +10,7 @@ import {
   type MemoryLink,
   nextRandom,
   RECONNECT_BACKOFF_MS,
+  LOBBY_SEAT_HOLD_MS,
   RECONNECT_GRACE_MS,
   type RoomView,
   type ServerMsg,
@@ -65,7 +66,7 @@ function fakeStorage() {
 /** Hub + stub rooms, recording every message the room service handles, per player id. */
 function server(clock: Clock) {
   let hub!: Hub;
-  const inner = createRoomService(() => hub, () => {});
+  const inner = createRoomService(() => hub, () => {}, clock);
   const handled = new Map<string, ClientMsg[]>();
   const sessions = new Map<string, Session>();
   const rooms: RoomService = {
@@ -243,33 +244,53 @@ describe('Connection', () => {
     expect(a.conn.state.status).toBe('connected');
   });
 
-  it('down past the grace period -> lost; a first connect that fails -> lost', () => {
+  it('down past the grace: keeps retrying with backoff and resumes the same seat; a first connect that fails -> lost', () => {
     const { clock, net } = setup();
     const a = client(net, clock);
     a.conn.create('Ann');
     clock.advance(100);
-    net.down = true;
-    net.current.cut();
-    clock.advance(RECONNECT_GRACE_MS - 500);
-    expect(a.conn.state.status).toBe('reconnecting');
-    clock.advance(2500);
-    expect(a.conn.state.status).toBe('lost');
-
     const b = client(net, clock);
-    b.conn.create('Bob');
+    b.conn.join(a.lastRoom()!.code, 'Bob');
+    clock.advance(100);
+    const id = a.welcomes()[0].you;
+    net.down = true;
+    a.link!.cut();
+    clock.advance(RECONNECT_GRACE_MS + 30_000);
+    // Past the grace the server holds the seat (decision #24): still trying, never lost.
+    expect(a.conn.state.status).toBe('reconnecting');
+    expect(a.conn.state.deadline).not.toBeNull();
+    const n = net.connectAt.length;
+    clock.advance(10_000);
+    expect(net.connectAt.length).toBeGreaterThan(n);
+    net.down = false;
+    clock.advance(3000);
+    expect(a.conn.state).toMatchObject({ status: 'connected', deadline: null });
+    expect(a.welcomes().at(-1)).toMatchObject({ you: id, resumed: true });
+
+    const c = client(net, clock);
+    net.down = true;
+    c.conn.create('Cy');
     clock.advance(10);
-    expect(b.conn.state.status).toBe('lost');
+    expect(c.conn.state.status).toBe('lost');
   });
 
-  it('after lost the client stops retrying for good and keeps the room for a rejoin', () => {
+  it('lost only when the server says the seat is gone; then no more retries and the room is offered for a rejoin', () => {
     const { clock, net, hub } = setup();
     const a = client(net, clock);
     a.conn.create('Ann');
     clock.advance(100);
+    const b = client(net, clock);
     const code = a.lastRoom()!.code;
+    b.conn.join(code, 'Bob');
+    clock.advance(100);
     net.down = true;
-    net.current.cut();
-    clock.advance(RECONNECT_GRACE_MS + 50);
+    a.link!.cut();
+    clock.advance(RECONNECT_GRACE_MS + 5000);
+    expect(a.conn.state.status).toBe('reconnecting');
+    // The lobby releases the held seat after LOBBY_SEAT_HOLD_MS; the next attempt hears badToken.
+    clock.advance(LOBBY_SEAT_HOLD_MS);
+    net.down = false;
+    clock.advance(3000);
     expect(a.conn.state.status).toBe('lost');
     expect(a.conn.lostRoom).toEqual({ code, name: 'Ann' });
     expect(a.conn.savedSession).toBeNull();
@@ -277,34 +298,13 @@ describe('Connection', () => {
     const n = net.connectAt.length;
     clock.advance(60_000);
     expect(net.connectAt.length).toBe(n); // no attempts, no timers left
-    expect(a.conn.state.status).toBe('lost');
-
-    // The server is back: a new player can join the same room (the old seat is gone).
-    net.down = false;
-    const b = client(net, clock);
-    b.conn.create('Bob');
-    clock.advance(100);
-    const code2 = b.lastRoom()!.code;
-    a.conn.join(code2, 'Ann');
+    // Joining again is a new player in the same room (the name is free again).
+    a.conn.join(code, 'Ann');
     clock.advance(200);
     expect(a.conn.state.status).toBe('connected');
     expect(a.conn.lostRoom).toBeNull();
     expect(a.lastRoom()!.players.map((p) => p.name).sort()).toEqual(['Ann', 'Bob']);
     expect(hub.sessionCount).toBeGreaterThanOrEqual(2);
-  });
-
-  it('gives up at the deadline even while a connection attempt is still pending', () => {
-    const { clock, net } = setup();
-    const a = client(net, clock);
-    a.conn.create('Ann');
-    clock.advance(100);
-    net.down = true;
-    net.current.cut();
-    clock.advance(0);
-    const cutAt = clock.now();
-    clock.advance(RECONNECT_GRACE_MS + 5);
-    expect(a.conn.state.status).toBe('lost');
-    expect(net.connectAt.every((t) => t <= cutAt + RECONNECT_GRACE_MS)).toBe(true);
   });
 
   it('a server that no longer knows the room or token: lost at once, no retries; only a stale token offers a rejoin', () => {
