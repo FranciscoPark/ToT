@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { cleanCode, cleanName, type Clock, DEFAULT_SETTINGS, realClock, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '../../shared/index.ts';
 import type { Hub, RoomService, Session } from '../hub.ts';
-import { Room, type RoomEnv, type RoomStats } from './room.ts';
+import { DEFAULT_TIMINGS, Room, type RoomEnv, type RoomStats, type RoomTimings } from './room.ts';
 
 /*
  * The room service the hub calls (server/hub.ts RoomService): a registry of rooms by code. Each Room runs its own
@@ -13,6 +13,8 @@ export interface RoomServiceOptions {
   clock?: Clock;
   /** Uniform 0..1 for seeds, targets and garbage holes. Default Math.random. */
   random?: () => number;
+  /** Shorter phase lengths for tests (default DEFAULT_TIMINGS, the rule numbers). */
+  timings?: Partial<RoomTimings>;
 }
 
 export interface RoomRegistry extends RoomService {
@@ -46,6 +48,7 @@ export function createRoomService(getHub: () => Hub, log: (l: string) => void, c
   const closed: RoomStats = { attacks: 0, attackLines: 0, garbageMsgs: 0, garbageLines: 0, rounds: 0, matches: 0 };
 
   const env: RoomEnv = {
+    timings: { ...DEFAULT_TIMINGS, ...opts.timings },
     clock,
     random,
     log,

@@ -14,6 +14,7 @@ import {
 } from '../../shared/index.ts';
 import { Hub, type RoomService, type Session } from '../hub.ts';
 import { createRoomService, type RoomRegistry } from '../rooms/index.ts';
+import type { RoomTimings } from '../rooms/room.ts';
 
 /*
  * Test harness for the room service: a fast fake clock (binary heap), a Hub + real room service on it, and
@@ -117,11 +118,11 @@ export interface Wiretap {
   threw: number;
 }
 
-export function server(opts: { seed?: number; clock?: FakeClock } = {}) {
+export function server(opts: { seed?: number; clock?: FakeClock; timings?: Partial<RoomTimings> } = {}) {
   const clock = opts.clock ?? fakeClock();
   const logs: string[] = [];
   let hub!: Hub;
-  const registry: RoomRegistry = createRoomService(() => hub, (l) => logs.push(l), { clock, random: seeded(opts.seed ?? 7) });
+  const registry: RoomRegistry = createRoomService(() => hub, (l) => logs.push(l), { clock, random: seeded(opts.seed ?? 7), timings: opts.timings });
   const tap: Wiretap = { attacks: new Map(), deads: new Map(), garbageTo: new Map(), redelivered: 0, handled: 0, threw: 0 };
   const watch = (s: Session) => {
     const send = s.send.bind(s);
@@ -170,6 +171,8 @@ export interface BotOptions {
   faults?: LinkFaults;
   /** Mean ms between attacks while alive. */
   attackEveryMs?: number;
+  /** Stop attacking (but stay alive) after this many attacks per round: bounded work for real-time tests. */
+  attackBudget?: number;
   /** Tops out this long after the round start (random in range). */
   dieAfterMs?: [number, number];
   /** Rematch automatically at matchEnd. */
@@ -232,7 +235,7 @@ export class Bot {
   constructor(hub: Hub | null, clock: Clock, name: string, opts: BotOptions = {}) {
     this.name = name;
     this.clock = clock;
-    this.opts = { attackEveryMs: 800, dieAfterMs: [3000, 15000], rematch: true, autoReady: true, random: Math.random, faults: {}, cleanHandshake: true, record: true, rejoin: true, ...opts };
+    this.opts = { attackEveryMs: 800, dieAfterMs: [3000, 15000], rematch: true, autoReady: true, random: Math.random, faults: {}, cleanHandshake: true, record: true, rejoin: true, attackBudget: Infinity, ...opts };
     this.conn = new Connection({
       clock,
       storage: null,
@@ -285,6 +288,16 @@ export class Bot {
   goOffline() {
     this.offline = true;
     this.cut();
+  }
+
+  /** Attacks sent in the current round. */
+  get roundAttacks(): number {
+    return this.seq;
+  }
+
+  /** In a round and done with its attack budget (or out of the round). */
+  get budgetDone(): boolean {
+    return this.round > 0 && (!this.alive || this.seq >= this.opts.attackBudget);
   }
 
   /** Stop playing for good (tests settle the books with no attack in flight). */
@@ -364,6 +377,7 @@ export class Bot {
         this.send({ t: 'dead', at: now - startAt });
         return;
       }
+      if (this.seq >= this.opts.attackBudget) return;
       const lines = 1 + Math.floor(r() * 4);
       this.seq++;
       this.sentSeqs.push(this.seq);

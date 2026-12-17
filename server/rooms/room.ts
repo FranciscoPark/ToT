@@ -42,7 +42,30 @@ export const EMPTY_ROOM_MS = 10_000;
 /** Board relays per player per second; more are dropped (a flooding client must not multiply into the room). */
 export const MAX_BOARDS_PER_SEC = 30;
 
+/** Every phase length a room uses. Production uses the defaults; tests may shorten them (bounded work, not time). */
+export interface RoomTimings {
+  countdownMs: number;
+  roundResultMs: number;
+  graceMs: number;
+  settleMs: number;
+  matchEndMs: number;
+  lobbyHoldMs: number;
+  emptyRoomMs: number;
+}
+
+export const DEFAULT_TIMINGS: RoomTimings = {
+  countdownMs: COUNTDOWN_MS,
+  roundResultMs: ROUND_RESULT_MS,
+  graceMs: RECONNECT_GRACE_MS,
+  settleMs: ROUND_SETTLE_MS,
+  matchEndMs: MATCH_END_MS,
+  lobbyHoldMs: LOBBY_SEAT_HOLD_MS,
+  emptyRoomMs: EMPTY_ROOM_MS,
+};
+
 export interface RoomEnv {
+  /** Phase lengths (DEFAULT_TIMINGS unless a test shortens them). */
+  timings?: RoomTimings;
   clock: Clock;
   /** Uniform 0..1 (seeded in tests). */
   random: () => number;
@@ -133,10 +156,12 @@ export class Room {
   private readonly holdTimers = new Map<PlayerId, unknown>();
   private disposed = false;
   private readonly env: RoomEnv;
+  private readonly t: RoomTimings;
 
   constructor(code: string, host: Session, name: string, settings: RoomSettings, env: RoomEnv) {
     this.code = code;
     this.env = env;
+    this.t = env.timings ?? DEFAULT_TIMINGS;
     this.settings = settings;
     this.hostId = host.id;
     this.addMember(host, name, false);
@@ -265,7 +290,7 @@ export class Room {
       this.env.clock.setTimeout(() => {
         this.graceTimers.delete(id);
         this.lapse(id);
-      }, RECONNECT_GRACE_MS),
+      }, this.t.graceMs),
     );
     this.checkEmpty();
     this.broadcastRoom();
@@ -337,7 +362,7 @@ export class Room {
           this.env.log(`room ${this.code}: ${id} seat released`);
           this.removeMember(id);
         }
-      }, LOBBY_SEAT_HOLD_MS),
+      }, this.t.lobbyHoldMs),
     );
   }
 
@@ -370,7 +395,7 @@ export class Room {
     this.emptyTimer = this.env.clock.setTimeout(() => {
       this.emptyTimer = null;
       if (this.connectedCount === 0) this.env.close(this);
-    }, EMPTY_ROOM_MS);
+    }, this.t.emptyRoomMs);
   }
 
   private cancelEmpty() {
@@ -550,7 +575,7 @@ export class Room {
     this.round = {
       n: this.roundNo,
       seed: Math.floor(this.env.random() * 0x1_0000_0000) >>> 0,
-      startAt: now + COUNTDOWN_MS,
+      startAt: now + this.t.countdownMs,
       players: ids,
       alive: new Set(ids),
       places: new Map(),
@@ -599,7 +624,7 @@ export class Room {
       this.settleTimer = this.env.clock.setTimeout(() => {
         this.settleTimer = null;
         this.endRound();
-      }, ROUND_SETTLE_MS);
+      }, this.t.settleMs);
     }
     this.broadcastRoom();
   }
@@ -629,7 +654,7 @@ export class Room {
       .sort((a, b) => a.place - b.place || b.survivedMs - a.survivedMs);
     const wins = this.winsRecord();
     const champion = [...this.members.values()].find((m) => m.inMatch && m.wins >= this.settings.winsToMatch);
-    const nextAt = now + ROUND_RESULT_MS;
+    const nextAt = now + this.t.roundResultMs;
     this.lastResult = { t: 'roundEnd', round: r.n, winner, standings, wins, matchOver: !!champion, nextAt: champion ? null : nextAt };
     this.broadcast(this.lastResult);
     this.setPhase('roundEnd', nextAt, () => (champion && this.members.has(champion.s.id) ? this.matchEnd(champion) : this.countdown()));
@@ -644,7 +669,7 @@ export class Room {
     }
     this.lastMatch = { t: 'matchEnd', winner: champion.s.id, wins: this.winsRecord() };
     this.broadcast(this.lastMatch);
-    this.setPhase('matchEnd', this.env.clock.now() + MATCH_END_MS, () => {
+    this.setPhase('matchEnd', this.env.clock.now() + this.t.matchEndMs, () => {
       this.toLobby();
       this.broadcastRoom();
     });
