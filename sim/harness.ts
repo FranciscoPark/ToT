@@ -146,8 +146,10 @@ export async function runMatch(cfg: MatchConfig): Promise<MatchResult> {
       const loop = () => {
         const gap = nextDisconnectGap(plan, rnd);
         if (!Number.isFinite(gap)) return;
-        clock.setTimeout(() => {
+        clock.setTimeout(function fire() {
           if (over) return;
+          // Never stack an outage on a bot that is still reconnecting: that, not one cut, is what exhausts the grace.
+          if (b.conn.state.status !== 'connected') return void clock.setTimeout(fire, 500);
           disconnects++;
           env.outage(i, outageLength(plan, rnd));
           loop();
@@ -275,8 +277,8 @@ async function virtualEnv(cfg: MatchConfig): Promise<Env> {
   let linkSeed = cfg.seed * 31 + 1;
   let delivered = 0;
   const dropRnd = makeRng(cfg.seed * 6151 + 3);
-  // A real WebSocket never loses a frame without closing, so loss only starts once the bot is in the room
-  // (the join/create handshake is a plain frame outside the reliable stream).
+  // A real WebSocket never loses a frame without closing, so loss only starts on a link whose handshake is done
+  // (the join/create/welcome frames are plain frames outside the reliable stream).
   const settled = cfg.players.map(() => false);
   return {
     server: made.kind,
@@ -292,6 +294,7 @@ async function virtualEnv(cfg: MatchConfig): Promise<Env> {
       return () => {
         const link = createMemoryLink(linkFaults({ ...plan, dropRate: 0 }, linkSeed++), clock);
         links[i] = link;
+        settled[i] = false;
         if (clock.now() < blockedUntil[i]) {
           link.cut();
           return link.a;
