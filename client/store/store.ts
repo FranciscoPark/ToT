@@ -95,7 +95,10 @@ export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): Client
     case 'welcome':
       return { ...s, me: { id: msg.you, spectator: msg.spectator }, room: msg.room, lanUrls: msg.lanUrls, lastError: null };
     case 'room': {
-      const next = { ...s, room: msg.room };
+      // Seat <-> spectators moves (spectate message, a seat freed) only show in the room view.
+      const spectator = s.me ? !msg.room.players.some((p) => p.id === s.me!.id) : false;
+      const me = s.me && s.me.spectator !== spectator ? { ...s.me, spectator } : s.me;
+      const next = { ...s, room: msg.room, me };
       // Back in the lobby: the last round's state is over.
       if (msg.room.phase === 'lobby' && s.room?.phase !== 'lobby') return { ...next, round: null, boards: {}, places: {}, garbageInbox: [], roundEnd: null, ownBoard: null };
       return next;
