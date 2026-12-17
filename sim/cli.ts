@@ -198,7 +198,8 @@ async function cmdBots(flags: Map<string, string>): Promise<number> {
   let roomCode = code;
 
   const make = (i: number) => {
-    const name = `${skill.name[0].toUpperCase()}Bot${tag}${i + 1}`.slice(0, 12);
+    const initial = /^[a-z]/.test(skill.name) ? skill.name[0].toUpperCase() : 'C';
+    const name = `${initial}Bot${tag}${i + 1}`.slice(0, 12);
     const b = new BotClient({
       name,
       skill,

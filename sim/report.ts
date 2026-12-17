@@ -98,6 +98,8 @@ export interface Group {
 export interface Summary {
   matches: number;
   finished: number;
+  /** Which room services produced these matches. */
+  servers: Record<string, number>;
   violations: { seed: number; text: string }[];
   roundsPlayed: number;
   draws: number;
@@ -186,6 +188,7 @@ export function summarize(matches: MatchResult[]): Summary {
   return {
     matches: matches.length,
     finished: finished.length,
+    servers: matches.reduce<Record<string, number>>((a, m) => ((a[m.server] = (a[m.server] ?? 0) + 1), a), {}),
     violations: matches.flatMap((m) => m.violations.map((text) => ({ seed: m.seed, text }))),
     roundsPlayed: rounds.length,
     draws: rounds.filter((x) => x.r.winner === null).length,
@@ -212,7 +215,7 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 export function renderSummary(s: Summary): string {
   const L: string[] = [];
   const d = (name: string, x: Dist, unit = 's') => L.push(`  ${name.padEnd(16)} mean ${f1(x.mean)}${unit}  p10 ${f1(x.p10)}  p50 ${f1(x.p50)}  p90 ${f1(x.p90)}  p99 ${f1(x.p99)}  max ${f1(x.max)}  (n=${x.n})`);
-  L.push(`Matches ${s.matches} (finished ${s.finished}), rounds ${s.roundsPlayed}, draws ${s.draws}`);
+  L.push(`Matches ${s.matches} (finished ${s.finished}), rounds ${s.roundsPlayed}, draws ${s.draws}, server: ${Object.entries(s.servers).map(([k, v]) => `${k} x${v}`).join(', ')}`);
   L.push(`Invariant violations: ${s.violations.length}`);
   for (const v of s.violations.slice(0, 20)) L.push(`  seed ${v.seed}: ${v.text}`);
   if (s.violations.length > 20) L.push(`  ... ${s.violations.length - 20} more`);

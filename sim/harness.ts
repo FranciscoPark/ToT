@@ -81,11 +81,14 @@ export interface MatchResult {
   matchMs: number;
   ended: boolean;
   violations: string[];
+  /** Which room service answered: the server lane's (`real`), the sim's stand-in (`mock`), a WebSocket server (`remote`) or a test's own (`custom`). */
+  server: 'real' | 'mock' | 'remote' | 'custom';
   faults: { disconnects: number; resumes: number; framesDelivered: number; resent: number };
   wallMs: number;
 }
 
 interface Env {
+  server: MatchResult['server'];
   clock: Clock;
   /** Wait until cond() or maxMs; false on timeout. */
   until(cond: () => boolean, maxMs: number): Promise<boolean>;
@@ -180,6 +183,7 @@ function fail(cfg: MatchConfig, bots: BotClient[], env: Env, wall0: number, why:
     matchMs: 0,
     ended: false,
     violations: [why],
+    server: 'mock',
     faults: { disconnects: 0, resumes: 0, framesDelivered: 0, resent: 0 },
     wallMs: Date.now() - wall0,
   };
@@ -247,6 +251,7 @@ function collect(cfg: MatchConfig, bots: BotClient[], env: Env, x: { ended: bool
     matchMs: x.matchMs,
     ended: x.ended,
     violations: [],
+    server: env.server,
     faults: { disconnects: x.disconnects, resumes: x.resumes, framesDelivered: env.stats().framesDelivered, resent },
     wallMs: Date.now() - x.wall0,
   };
@@ -262,7 +267,8 @@ async function virtualEnv(cfg: MatchConfig): Promise<Env> {
   const plan = cfg.faults ?? NO_FAULTS;
   const tap: DeliveryTap = { attacksHandled: new Map(), garbageSent: new Map() };
   let hub!: Hub;
-  const service = tapService(await makeService(cfg, () => hub, clock), tap);
+  const made = await makeService(cfg, () => hub, clock);
+  const service = tapService(made.service, tap);
   hub = new Hub({ rooms: service, clock, log: () => {} });
   const links: (MemoryLink | null)[] = cfg.players.map(() => null);
   const blockedUntil = cfg.players.map(() => 0);
@@ -273,6 +279,7 @@ async function virtualEnv(cfg: MatchConfig): Promise<Env> {
   // (the join/create handshake is a plain frame outside the reliable stream).
   const settled = cfg.players.map(() => false);
   return {
+    server: made.kind,
     clock,
     tap,
     onWelcome(i) {
@@ -325,19 +332,19 @@ function lossy(inner: Transport, rate: () => number, rnd: () => number): Transpo
   };
 }
 
-async function makeService(cfg: MatchConfig, hub: () => Hub, clock: Clock): Promise<RoomService> {
-  if (cfg.service) return cfg.service(hub, clock);
+async function makeService(cfg: MatchConfig, hub: () => Hub, clock: Clock): Promise<{ service: RoomService; kind: 'real' | 'mock' | 'custom' }> {
+  if (cfg.service) return { service: cfg.service(hub, clock), kind: 'custom' };
   if (cfg.server !== 'mock') {
     try {
       const mod = await import('../server/rooms/index.ts');
       // The server lane's service takes (hub, log, clock?). Use it when it declares the clock parameter.
       const factory = mod.createRoomService as (...a: unknown[]) => RoomService;
-      if (factory.length >= 3 || cfg.server === 'real') return factory(hub, () => {}, clock);
+      if (factory.length >= 3 || cfg.server === 'real') return { service: factory(hub, () => {}, clock), kind: 'real' };
     } catch {
       if (cfg.server === 'real') throw new Error('server/rooms not available');
     }
   }
-  return createMockRoomService(hub, clock, cfg.seed);
+  return { service: createMockRoomService(hub, clock, cfg.seed), kind: 'mock' };
 }
 
 /** Wrap the room service to count what it is handed (attacks) and what it sends (garbage), per player id. */
@@ -398,6 +405,7 @@ async function realEnv(cfg: MatchConfig, plan: FaultPlan): Promise<Env> {
   const blockedUntil = cfg.players.map(() => 0);
   const current: (Transport | null)[] = cfg.players.map(() => null);
   return {
+    server: 'remote',
     clock,
     tap: null,
     until(cond, maxMs) {
