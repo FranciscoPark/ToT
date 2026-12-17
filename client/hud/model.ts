@@ -129,6 +129,22 @@ export function iAmOut(s: OutState): boolean {
   return !isSpectator(s) && (s.local.dead || myPlace(s) !== null);
 }
 
+/** After my elimination: how long the KO and my rank stay on my own (dead) board before the watching layout. */
+export const KO_BEAT_MS = 1800;
+
+/** True while my elimination should show (this round is on or its result is up); false for spectators. */
+export function outThisRound(s: OutState & Pick<ClientState, 'room'>): boolean {
+  const phase = s.room?.phase;
+  return (phase === 'playing' || phase === 'roundEnd') && iAmOut(s);
+}
+
+/** The boards of a watching layout: live players first (seat order), then the eliminated, best place first. */
+export function watchOrder<T extends { place: number | null }>(list: T[]): T[] {
+  const live = list.filter((o) => o.place === null);
+  const out = list.filter((o) => o.place !== null).sort((a, b) => (a.place ?? 0) - (b.place ?? 0));
+  return [...live, ...out];
+}
+
 export interface MeterVM {
   pending: number;
   danger: boolean;

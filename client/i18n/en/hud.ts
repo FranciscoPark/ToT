@@ -14,6 +14,7 @@ export const hud = {
   'hud.targetsYou': 'Aiming at you',
   'hud.offline': 'Offline',
   'hud.garbage': 'Incoming garbage: {n} lines',
+  'hud.you': 'You',
   'hud.go': 'Go!',
   'hud.koWatching': 'Out for this round. Watching.',
   'hud.roundResult': 'Round result',

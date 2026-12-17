@@ -130,7 +130,7 @@ describe('overlays (rendered)', () => {
     const h = bar();
     expect(h).toContain('data-testid="ko"');
     expect(h).toContain('KO 4위');
-    expect(overlay()).toBe('');
+    expect(overlay()).toContain('ko-beat');
     load({ players: 4 });
     expect(bar()).not.toContain('data-testid="ko"');
   });
