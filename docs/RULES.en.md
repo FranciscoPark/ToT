@@ -95,7 +95,7 @@ At 2:00 into a round, sudden death starts, and its stage goes up by one every 30
 
 ## Handicap
 
-The host can set it per player. Sending 50% and receiving 50% are separate switches. Fractions are carried over per player, so two single-line attacks become 0 and 1 lines.
+The host sets it per player. Sending and receiving are separate, each with three steps: off / 75% / 50% (50% alone overshoots, so a 75% step was added). Fractions are carried over per player, so at 50% two single-line attacks become 0 and 1 lines, and at 75% four single-line attacks become 0, 1, 1 and 1. The sender's multiplier is applied first, then the receiver's.
 
 ## Rooms and matches
 

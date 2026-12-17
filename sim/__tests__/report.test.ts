@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { lineup, parseShard, runShard, summarize } from '../report.ts';
 
+describe('handicap step option', () => {
+  it('random handicaps use the chosen step (default 0.5, or 0.75)', () => {
+    const steps = (o: Parameters<typeof lineup>[1]) => new Set(Array.from({ length: 30 }, (_, s) => lineup(s + 1, { handicapRate: 1, ...o }).players.flatMap((p) => [p.handicap!.send, p.handicap!.receive])).flat());
+    expect([...steps({})]).toEqual([0.5]);
+    expect([...steps({ handicapStep: 0.75 })]).toEqual([0.75]);
+  });
+});
+
 describe('lineup', () => {
   it('is deterministic per seed and varies across seeds', () => {
     const a = lineup(5, {});

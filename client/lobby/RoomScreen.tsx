@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { MAX_PLAYERS, MAX_WINS_TO_MATCH, MIN_WINS_TO_MATCH, type PlayerView, TARGET_MODES, type TargetMode } from '../../shared/index.ts';
+import { HANDICAP_STEPS, type HandicapStep, MAX_PLAYERS, MAX_WINS_TO_MATCH, MIN_WINS_TO_MATCH, type PlayerView, TARGET_MODES, type TargetMode } from '../../shared/index.ts';
 import { inviteUrl, navigate } from '../app/router.ts';
 import { errorText, type MessageKey, useI18n } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
-import { canStart, missingReady, readyPlayers, ROOM_TOAST_ERRORS, seatSlots, toggleTargeting } from './forms.ts';
+import { canStart, handicapLabel, matchMinutes, missingReady, readyPlayers, ROOM_TOAST_ERRORS, seatSlots, toggleTargeting } from './forms.ts';
 import { HowToPlayButton } from './HowToPlay.tsx';
 import './lobby.css';
 
@@ -85,6 +85,14 @@ export function RoomScreen() {
             </span>
           </div>
           <ul className="lb-seats" data-testid="players">
+            {isHost && (
+              <li className="lb-seat-head" aria-hidden="true">
+                <span className="lb-hc-heads">
+                  <span>{t('room.handicap.send')}</span>
+                  <span>{t('room.handicap.receive')}</span>
+                </span>
+              </li>
+            )}
             {seatSlots(room).map((p, i) =>
               p ? <SeatRow key={p.id} p={p} meId={me.id} hostId={room.hostId} isHost={isHost} /> : (
                 <li key={`empty-${i}`} className="lb-seat empty">
@@ -192,23 +200,39 @@ function SeatRow({ p, meId, hostId, isHost }: { p: PlayerView; meId: string; hos
       <span className="lb-seat-handicap">
         {isHost ? (
           <>
-            <button type="button" className="toggle" aria-pressed={p.handicap.send === 0.5} data-testid="handicap-send" onClick={() => setHandicap({ send: p.handicap.send === 1 ? 0.5 : 1 })}>
-              {t('room.handicap.send')}
-            </button>
-            <button type="button" className="toggle" aria-pressed={p.handicap.receive === 0.5} data-testid="handicap-receive" onClick={() => setHandicap({ receive: p.handicap.receive === 1 ? 0.5 : 1 })}>
-              {t('room.handicap.receive')}
-            </button>
+            <HandicapSelect which="send" value={p.handicap.send} name={p.name} onChange={(v) => setHandicap({ send: v })} />
+            <HandicapSelect which="receive" value={p.handicap.receive} name={p.name} onChange={(v) => setHandicap({ receive: v })} />
           </>
         ) : (
           handicapped && (
             <>
-              {p.handicap.send === 0.5 && <b className="badge">{t('room.handicap.send')}</b>}
-              {p.handicap.receive === 0.5 && <b className="badge">{t('room.handicap.receive')}</b>}
+              {p.handicap.send !== 1 && <b className="badge">{t('room.handicap.badgeSend', { pct: handicapLabel(p.handicap.send) })}</b>}
+              {p.handicap.receive !== 1 && <b className="badge">{t('room.handicap.badgeReceive', { pct: handicapLabel(p.handicap.receive) })}</b>}
             </>
           )
         )}
       </span>
     </li>
+  );
+}
+
+/** Off / 75% / 50% for one direction of one player (the host's control). */
+function HandicapSelect({ which, value, name, onChange }: { which: 'send' | 'receive'; value: HandicapStep; name: string; onChange: (v: HandicapStep) => void }) {
+  const { t } = useI18n();
+  return (
+    <select
+      className="lb-select"
+      data-testid={`handicap-${which}`}
+      value={String(value)}
+      aria-label={`${name}: ${t(which === 'send' ? 'room.handicap.send' : 'room.handicap.receive')}`}
+      onChange={(e) => onChange(Number(e.target.value) as HandicapStep)}
+    >
+      {HANDICAP_STEPS.map((s) => (
+        <option key={s} value={String(s)}>
+          {s === 1 ? t('room.handicap.off') : handicapLabel(s)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -240,6 +264,12 @@ function SettingsPanel({ isHost }: { isHost: boolean }) {
             </button>
           ))}
         </div>
+        <p className="muted hint" data-testid="match-length">
+          {(() => {
+            const [lo, hi] = matchMinutes(settings.winsToMatch);
+            return t('room.wins.estimate', { n: settings.winsToMatch, lo, hi });
+          })()}
+        </p>
       </fieldset>
 
       <fieldset className="setting" disabled={!isHost}>

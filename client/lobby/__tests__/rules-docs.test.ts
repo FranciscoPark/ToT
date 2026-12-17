@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as C from '../../../shared/constants.ts';
-import { DEFAULT_SETTINGS } from '../../../shared/protocol.ts';
+import { DEFAULT_SETTINGS, HANDICAP_STEPS } from '../../../shared/protocol.ts';
 import { msPerRowAtLevel } from '../../../shared/timing.ts';
 import { DEFAULT_HANDLING } from '../../settings/handling.ts';
 import { RANGES } from '../handlingForm.ts';
@@ -38,6 +38,7 @@ const facts: [string, string][] = [
   ['SDF range', `${RANGES.sdf.min}-${RANGES.sdf.max}`],
   ['sudden death start', `${Math.floor(C.SUDDEN_DEATH_START_MS / 60000)}:00`],
   ['sudden death step', `${C.SUDDEN_DEATH_STEP_MS / 1000}`],
+  ['handicap steps', HANDICAP_STEPS.filter((s) => s !== 1).map((s) => `${Math.round(s * 100)}%`).join('/')],
   ['base level', `${Math.round(msPerRowAtLevel(1))}`],
   ...[2, 3, 4, 5, 6, 8, 10].map((l): [string, string] => [`level ${l}`, `${Math.round(msPerRowAtLevel(l))}`]),
 ];

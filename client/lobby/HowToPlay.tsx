@@ -167,6 +167,7 @@ export function HowToPlayDialog({ onClose }: { onClose: () => void }) {
             <li>{t('help.defence2')}</li>
             <li>{t('help.targeting')}</li>
             <li>{t('help.sudden', { start: mmss(SUDDEN_DEATH_START_MS), step: SUDDEN_DEATH_STEP_MS / 1000, max: MAX_LEVEL })}</li>
+            <li>{t('help.handicap')}</li>
             <li>{t('help.reconnect', { seconds: RECONNECT_GRACE_MS / 1000 })}</li>
           </ul>
         </section>

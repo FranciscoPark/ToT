@@ -68,6 +68,21 @@ export function missingReady(room: RoomView): number {
   return Math.max(0, MIN_PLAYERS_TO_START - readyPlayers(room).length);
 }
 
+/** "75%" / "50%" for a handicap step. */
+export function handicapLabel(step: number): string {
+  return `${Math.round(step * 100)}%`;
+}
+
+/*
+ * A rough match length in minutes for N wins, from docs/BALANCE.md 7.3 (bot-derived, 4 players of equal skill):
+ * average players on the low end, strong players on the high end. Rounds last about 90 s (average) to 180 s (strong).
+ * 1 win is one round; 2-5 are the table's rounds (3.2, 5.4, 7.7, 9.9 / 2.6, 4.6, 6.7, 8.6) rounded to whole minutes.
+ */
+const MATCH_MINUTES: Record<number, [number, number]> = { 1: [2, 3], 2: [5, 8], 3: [9, 14], 4: [13, 21], 5: [16, 26] };
+export function matchMinutes(wins: number): [number, number] {
+  return MATCH_MINUTES[Math.min(5, Math.max(1, Math.round(wins)))];
+}
+
 export function openSeats(room: RoomView): number {
   return Math.max(0, MAX_PLAYERS - room.players.length);
 }

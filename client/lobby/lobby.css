@@ -147,6 +147,11 @@
 .lb-seat-handicap { display: flex; gap: 8px; flex: none; }
 .lb-seat-handicap .badge { margin-left: 0; white-space: nowrap; }
 .lb-room-screen .toggle { white-space: nowrap; }
+.lb-select { appearance: none; font: inherit; font-size: 0.85rem; font-weight: 600; width: 76px; min-height: 32px; padding: 0 28px 0 12px; color: var(--fg); background-color: var(--l-raised); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; border: 1px solid var(--l-line); border-radius: var(--l-radius); cursor: pointer; }
+.lb-select:hover { border-color: var(--l-muted); }
+.lb-seat-head { display: flex; justify-content: flex-end; padding: 0 12px; margin-bottom: -4px; color: var(--l-muted); font-size: 0.85rem; }
+.lb-hc-heads { display: flex; gap: 8px; }
+.lb-hc-heads span { width: 76px; }
 .lb-seat[data-ready='true'] { border-color: color-mix(in srgb, var(--l-ok) 60%, var(--l-line)); }
 .room-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .room-actions .lb-btn { min-width: 140px; min-height: 48px; }

@@ -159,6 +159,22 @@ describe('rooms: rounds', () => {
     expect(bots[0].of('garbage')).toMatchObject([{ lines: 3, from: bots[1].id }]);
   });
 
+  it('the 75% step: the server accepts it and scales with a carry per player and direction', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    host.send({ t: 'handicap', player: bots[0].id, handicap: { send: 0.75, receive: 1 } });
+    host.send({ t: 'handicap', player: bots[1].id, handicap: { send: 1, receive: 0.75 } });
+    srv.clock.advance(50);
+    host.send({ t: 'handicap', player: bots[1].id, handicap: { send: 1, receive: 0.6 as 0.75 } }); // not a step: ignored
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 100);
+    for (let seq = 1; seq <= 8; seq++) bots[0].send({ t: 'attack', lines: 4, seq });
+    srv.clock.advance(100);
+    // 8 attacks of 4: x0.75 -> 3 each (24), then x0.75 on 3 -> 2.25 per attack: 8 x 2.25 = 18 exactly.
+    expect(bots[1].of('garbage').reduce((n, g) => n + g.lines, 0)).toBe(18);
+  });
+
   it('targeting with three or more alive: manual, retaliate, and fallback to random when the target is out', () => {
     const srv = server();
     const { bots, host } = room(srv, 4, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isHandicap,
   type Action,
   type ActivePiece,
   cellsOf,
@@ -358,6 +359,42 @@ describe('handicap', () => {
     expect(out).toEqual([0, 1, 0, 1]);
     expect(scaleWithCarry(4, 1, 0)).toEqual({ lines: 4, carry: 0 });
   });
+  it('carries fractions at 75%: four 1-line attacks send 3, never more than the exact share', () => {
+    let carry = 0;
+    const out: number[] = [];
+    for (const lines of [1, 1, 1, 1]) {
+      const r = scaleWithCarry(lines, 0.75, carry);
+      carry = r.carry;
+      out.push(r.lines);
+    }
+    expect(out).toEqual([0, 1, 1, 1]);
+    expect(carry).toBe(0);
+  });
+  it('75% over a long run stays within one line of the exact amount, for any attack size', () => {
+    for (const size of [1, 2, 3, 4, 5, 7]) {
+      let carry = 0;
+      let sent = 0;
+      for (let i = 1; i <= 200; i++) {
+        const r = scaleWithCarry(size, 0.75, carry);
+        carry = r.carry;
+        sent += r.lines;
+        expect(Math.abs(sent - i * size * 0.75)).toBeLessThan(1);
+      }
+    }
+  });
+  it('send 75% then receive 75% multiply (0.5625) with a carry per direction', () => {
+    let c1 = 0;
+    let c2 = 0;
+    let got = 0;
+    for (let i = 0; i < 16; i++) {
+      const a = scaleWithCarry(4, 0.75, c1);
+      c1 = a.carry;
+      const b = scaleWithCarry(a.lines, 0.75, c2);
+      c2 = b.carry;
+      got += b.lines;
+    }
+    expect(got).toBe(36); // 16 x 4 x 0.5625
+  });
 });
 
 describe('snapshot', () => {
@@ -373,6 +410,17 @@ describe('snapshot', () => {
   it('rejects malformed input', () => {
     expect(decodeBoard('abc')).toBeNull();
     expect(decodeBoard('!'.repeat(SNAPSHOT_LENGTH))).toBeNull();
+  });
+});
+
+describe('handicap validation', () => {
+  it('accepts the three steps for send and receive, nothing else', () => {
+    for (const send of [1, 0.75, 0.5]) for (const receive of [1, 0.75, 0.5]) expect(isHandicap({ send, receive })).toBe(true);
+    for (const bad of [0.6, 0.25, 0, 2, '0.5', null, undefined]) {
+      expect(isHandicap({ send: bad, receive: 1 })).toBe(false);
+      expect(isHandicap({ send: 1, receive: bad })).toBe(false);
+    }
+    expect(isHandicap({ send: 0.75 })).toBe(false);
   });
 });
 

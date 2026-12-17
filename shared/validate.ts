@@ -1,7 +1,7 @@
 import { MAX_MESSAGE_BYTES, MAX_WINS_TO_MATCH, MIN_WINS_TO_MATCH, NAME_MAX_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from './constants.ts';
 import { decodeBoard } from './snapshot.ts';
 import { PIECE_KINDS, type PieceKind } from './pieces.ts';
-import { type ClientMsg, type Handicap, type RoomSettings, type ServerMsg, TARGET_MODES, type TargetMode } from './protocol.ts';
+import { type ClientMsg, type Handicap, HANDICAP_STEPS, type HandicapStep, type RoomSettings, type ServerMsg, TARGET_MODES, type TargetMode } from './protocol.ts';
 
 /*
  * Runtime checks for what comes off the wire. The server runs parseClientMsg on every frame and drops what fails;
@@ -34,7 +34,7 @@ export function cleanCode(raw: unknown): string | null {
 }
 
 export function isHandicap(v: unknown): v is Handicap {
-  return isObj(v) && (v.send === 1 || v.send === 0.5) && (v.receive === 1 || v.receive === 0.5);
+  return isObj(v) && HANDICAP_STEPS.includes(v.send as HandicapStep) && HANDICAP_STEPS.includes(v.receive as HandicapStep);
 }
 
 export function isSettingsPatch(v: unknown): v is Partial<RoomSettings> {

@@ -38,6 +38,12 @@ await test('six seats and three spectators join', async () => {
   await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"][data-ready="true"]').length === 5);
   await host.click('[data-testid="ready"]');
   await host.waitForFunction(() => !document.querySelector('[data-testid="start"]').disabled);
+  // The widest case: every seat with both handicaps set (the host's selects, everyone else's badges).
+  const seats = host.locator('[data-testid="seat"]');
+  for (let i = 0; i < 6; i++) {
+    await seats.nth(i).locator('[data-testid="handicap-send"]').selectOption(i % 2 ? '0.75' : '0.5');
+    await seats.nth(i).locator('[data-testid="handicap-receive"]').selectOption(i % 2 ? '0.5' : '0.75');
+  }
 });
 
 /** Everything the waiting room must satisfy at the current viewport. */
@@ -63,7 +69,7 @@ async function layoutProblems(page) {
       const lineHeight = parseFloat(getComputedStyle(text).lineHeight) || 24;
       if (text.getBoundingClientRect().height > lineHeight * 1.6) out.push(`name "${name}" wraps`);
       const sr = seat.getBoundingClientRect();
-      for (const child of seat.querySelectorAll('.seat-text, .badge, .toggle, small')) {
+      for (const child of seat.querySelectorAll('.seat-text, .badge, .toggle, .lb-select, small')) {
         const r = child.getBoundingClientRect();
         if (r.right > sr.right + 0.5 || r.left < sr.left - 0.5) out.push(`"${child.textContent.trim()}" overflows the card of ${name}`);
         if (r.bottom > sr.bottom + 0.5 || r.top < sr.top - 0.5) out.push(`"${child.textContent.trim()}" sticks out of the card of ${name} vertically`);

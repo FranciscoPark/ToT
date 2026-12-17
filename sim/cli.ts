@@ -15,7 +15,7 @@ const HELP = `ToT simulator
 
   npm run sim -- run   [--seeds 50] [--from 1] [--shard 1/4] [--jobs 4] [--players 2-6] [--skills low,mid,high]
                        [--lineup high+s,low+r@manual] [--targeting random|retaliate|manual|mixed]
-                       [--faults none|lag|lossy|flaky|brutal|longcut] [--wins 3] [--server real|mock] [--out file.json] [--json]
+                       [--faults none|lag|lossy|flaky|brutal|longcut] [--wins 3] [--handicap-rate 0.25] [--handicap-step 0.5|0.75] [--server real|mock] [--out file.json] [--json]
       Balance report over many seeded matches, in process on a virtual clock. --jobs n runs n shards in parallel
       processes and merges them; --shard i/n runs one shard (write it with --out, merge with "merge").
       Exits 1 if any invariant is violated.
@@ -97,6 +97,13 @@ function playersOf(flags: Map<string, string>): number | undefined {
   return n;
 }
 
+function handicapStepOf(v: string | undefined): 0.5 | 0.75 | undefined {
+  if (v === undefined) return undefined;
+  if (v === '0.5' || v === '50') return 0.5;
+  if (v === '0.75' || v === '75') return 0.75;
+  throw new Error('--handicap-step is 0.5 or 0.75');
+}
+
 async function cmdRun(flags: Map<string, string>): Promise<number> {
   const seeds = num(flags, 'seeds', 50);
   const from = num(flags, 'from', 1);
@@ -110,6 +117,8 @@ async function cmdRun(flags: Map<string, string>): Promise<number> {
     targeting: flags.get('targeting') as 'random' | 'retaliate' | 'manual' | 'mixed' | undefined,
     faults: faultsOf(flags.get('faults')),
     winsToMatch: num(flags, 'wins', 3),
+    handicapRate: flags.has('handicap-rate') ? num(flags, 'handicap-rate', 0.25) : undefined,
+    handicapStep: handicapStepOf(flags.get('handicap-step')),
     server: (flags.get('server') as 'real' | 'mock' | undefined) ?? undefined,
   };
   let matches: MatchResult[];
