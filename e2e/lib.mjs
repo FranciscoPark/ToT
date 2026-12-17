@@ -3,12 +3,13 @@
  * rooms or ports and can run in parallel. The client must already be built (npm run build); run.mjs does that.
  */
 import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startHost } from '../server/app.ts';
 import { launchChrome } from './chrome.mjs';
 
-const ROOT = new URL('../', import.meta.url).pathname;
-const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const SHOTS = fileURLToPath(new URL('../screenshots/', import.meta.url));
 
 /** Start the game server on a free port serving dist/. Returns {url, port, host, close}. */
 export async function startApp() {
