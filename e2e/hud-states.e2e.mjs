@@ -83,7 +83,7 @@ await test('clicking an opponent and the mode buttons send target messages', asy
   await page.evaluate(() => (window.__hud.send.length = 0));
   await page.locator('[data-testid="opp-서연"]').click();
   await page.locator('.mode-btn[data-mode="retaliate"]').click();
-  const sent = await page.evaluate(() => window.__hud.send);
+  const sent = (await page.evaluate(() => window.__hud.send)).filter((m) => m.t === 'target'); // the play lane also sends boards
   assert(JSON.stringify(sent) === JSON.stringify([{ t: 'target', mode: 'manual', player: 'p3' }, { t: 'target', mode: 'retaliate' }]), JSON.stringify(sent));
 });
 

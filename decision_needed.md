@@ -153,7 +153,7 @@
 - 다른 안: 서버가 누적 보낸 줄을 `matchEnd`에 실어 주기.
 - 바꾸면 건드리는 곳: `client/lobby/`, `client/settings/sound.ts`, `client/store/store.ts`.
 
-## 19. 대전 화면 HUD (versus-hud 레인)
+## 20. 대전 화면 HUD (versus-hud 레인)
 - 상태: 임시 결정(versus-hud)
 - 지금 정한 것: (1) 공격 방식 전환 버튼은 상단 바 오른쪽에 두고, 허용된 방식이 둘 이상이고 내가 살아 있을 때만 보인다. 상대 판을 클릭하면 `target {mode:'manual', player}`를 보낸다(숫자 키 1~5는 play 레인이 보낸다). 키 번호는 나를 뺀 좌석 순서로 상대 판에 표시한다. (2) 경과 시간과 장기전 단계는 store.local이 아니라 `round.startAt`과 `conn.toLocal`로 HUD가 직접 계산한다(관전자와 탈락자도 같은 시간을 본다). 라운드가 끝나면 우승자 생존 시간에서 멈춘다. (3) 관전자는 좌우 레일 없이 가운데에 모든 판을 한 줄로 색을 입혀 보여 준다. (4) 상대 판의 대기 줄 수는 작은 숫자로 표시한다. (5) HUD 전용 색 보조 변수(`--hud-*`)는 `hud.css`의 `:root`에 토큰이 없을 때를 위한 대체값과 함께 둔다. 테마가 `--accent`, `--danger`, `--good`, `--warn`, `--surface`, `--line`, `--fg-dim`을 정의하면 그 값을 쓴다. (6) 브라우저 시험은 `client/hud/preview/`의 미리보기 페이지(Vite 개발 서버를 e2e 파일이 직접 띄움, 앱 빌드에는 포함되지 않음)에서 가짜 상태로 돌린다.
 - 이유: 서버 방 상태 기계가 아직 없어도 HUD를 실제 reducer와 실제 컴포넌트로 시험하려고.
