@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryLink, type LinkFaults, PROTOCOL_VERSION, RECONNECT_GRACE_MS } from '../../shared/index.ts';
-import { Bot, type BotOptions, seeded, server } from './rooms-harness.ts';
+import { Bot, type BotOptions, checkBooks, seeded, server } from './rooms-harness.ts';
 
 /*
  * Stability under faults, on fake time: full 6-player matches over memory links with latency, jitter, reordering,
@@ -41,19 +41,8 @@ function settle(srv: Srv, bots: Bot[], ms = 15_000) {
 
 function books(srv: Srv, bots: Bot[]) {
   const totals = srv.registry.totals();
-  let received = 0;
-  let dups = 0;
-  let attacksSent = 0;
-  for (const b of bots) {
-    received += b.garbageLines;
-    dups += b.dupGarbage;
-    attacksSent += b.sentSeqs.length;
-    // Exactly once and in order: the room service saw this client's attack seqs exactly as it sent them.
-    expect(srv.tap.attacks.get(b.id) ?? [], `attacks of ${b.name}`).toEqual(b.sentSeqs);
-  }
-  expect(dups).toBe(0);
-  expect(received).toBe(totals.garbageLines);
-  return { routedLines: totals.garbageLines, receivedLines: received, garbageMsgs: totals.garbageMsgs, attacksSent, rounds: totals.rounds, matches: totals.matches };
+  const r = checkBooks(srv.tap, totals.garbageLines, bots);
+  return { ...r, garbageMsgs: totals.garbageMsgs, rounds: totals.rounds, matches: totals.matches };
 }
 
 const FAULTS: Record<string, LinkFaults> = {
@@ -77,7 +66,8 @@ describe('rooms stability: 6-player matches under link faults', () => {
       const winner = bots[0].of('matchEnd')[0].winner;
       for (const b of bots) expect(b.of('matchEnd')[0].winner).toBe(winner);
       const r = books(srv, bots);
-      expect(r.attacksSent).toBeGreaterThan(50);
+      expect(r.attacksSeen).toBeGreaterThan(50);
+      expect(r.receivedLines).toBe(r.routedLines);
       console.log(`[stability ${name}]`, JSON.stringify(r));
     });
   }
@@ -113,6 +103,7 @@ describe('rooms stability: 6-player matches under link faults', () => {
       }
     }
     settle(srv, bots, 30_000);
+    if (!bots[0].of('matchEnd').length) console.log('DEBUG', JSON.stringify({ totals: srv.registry.totals(), rooms: srv.registry.roomCount, bots: bots.map((b) => [b.name, b.id, b.conn.state.status, b.room?.phase, b.identities.length, b.roundEnds]), logs: srv.logs.slice(-30) }));
     expect(bots[0].of('matchEnd').length).toBeGreaterThan(0);
     expect(lapses).toBeGreaterThanOrEqual(2);
     expect(srv.logs.some((l) => l.includes('lapsed'))).toBe(true);
@@ -136,8 +127,7 @@ describe('rooms stability: 6-player matches under link faults', () => {
     // The old host never comes back in this test: leave its books out (its outbox died with it).
     settle(srv, rest);
     expect(rest[0].of('matchEnd').length).toBeGreaterThan(0);
-    for (const b of rest) expect(srv.tap.attacks.get(b.id) ?? []).toEqual(b.sentSeqs);
-    for (const b of rest) expect(b.dupGarbage).toBe(0);
+    books(srv, rest);
   });
 
   it('many rooms at once (40 rooms x 6 players, faults), no cross-room leakage', () => {
@@ -227,6 +217,7 @@ describe('rooms stability: 6-player matches under link faults', () => {
     const idsA = new Set(a.map((x) => x.id));
     for (const x of a) for (const g of x.of('garbage')) expect(idsA.has(g.from)).toBe(true);
     for (const x of a) expect(srv.tap.attacks.get(x.id) ?? []).toEqual(x.sentSeqs);
+    expect(a.every((x) => x.identities.length === 1)).toBe(true);
     expect(srv.registry.roomCount).toBe(2);
     console.log('[stability flood]', JSON.stringify({ frames, rooms: srv.registry.roomCount, sessions: srv.hub.sessionCount }));
   });

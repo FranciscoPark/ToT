@@ -12,7 +12,7 @@ import {
   type ServerMsgOf,
   type Transport,
 } from '../../shared/index.ts';
-import { Hub, type RoomService } from '../hub.ts';
+import { Hub, type RoomService, type Session } from '../hub.ts';
 import { createRoomService, type RoomRegistry } from '../rooms/index.ts';
 
 /*
@@ -109,6 +109,8 @@ export interface Wiretap {
   /** Every attack the room service was handed, by session id: seqs in arrival order. */
   attacks: Map<string, number[]>;
   deads: Map<string, number>;
+  /** Garbage lines the server sent to each session. */
+  garbageTo: Map<string, number>;
   handled: number;
   threw: number;
 }
@@ -118,9 +120,24 @@ export function server(opts: { seed?: number; clock?: FakeClock } = {}) {
   const logs: string[] = [];
   let hub!: Hub;
   const registry: RoomRegistry = createRoomService(() => hub, (l) => logs.push(l), { clock, random: seeded(opts.seed ?? 7) });
-  const tap: Wiretap = { attacks: new Map(), deads: new Map(), handled: 0, threw: 0 };
+  const tap: Wiretap = { attacks: new Map(), deads: new Map(), garbageTo: new Map(), handled: 0, threw: 0 };
+  const watch = (s: Session) => {
+    const send = s.send.bind(s);
+    s.send = (m) => {
+      if (m.t === 'garbage') tap.garbageTo.set(s.id, (tap.garbageTo.get(s.id) ?? 0) + m.lines);
+      send(m);
+    };
+  };
   const rooms: RoomService = {
     ...registry,
+    create(s, msg) {
+      watch(s);
+      registry.create(s, msg);
+    },
+    join(s, msg) {
+      watch(s);
+      registry.join(s, msg);
+    },
     handle(s, msg) {
       tap.handled++;
       if (msg.t === 'attack') {
@@ -153,6 +170,14 @@ export interface BotOptions {
   cleanHandshake?: boolean;
   /** Keep received messages in `got` (off for long soaks). Default true. */
   record?: boolean;
+  /** Join again as a new player when the seat is given up (grace over). Default true. */
+  rejoin?: boolean;
+}
+
+export interface Identity {
+  id: PlayerId;
+  sentSeqs: number[];
+  garbageLines: number;
 }
 
 /**
@@ -172,8 +197,12 @@ export class Bot {
   readonly garbageIds = new Map<number, Set<number>>();
   dupGarbage = 0;
   garbageLines = 0;
-  /** Attack seqs this bot sent (each one exactly once on its side). */
+  /** Attack seqs this bot sent (each one exactly once on its side), over every identity. */
   readonly sentSeqs: number[] = [];
+  /** One entry per seat this bot held (a new one after the grace ran out and it joined again). */
+  readonly identities: Identity[] = [];
+  /** Identities whose seat was given up past the grace (their unsent/undelivered messages are gone by design). */
+  readonly lapsedIds = new Set<string>();
   attackLines = 0;
   links: MemoryLink[] = [];
   sockets: Transport[] = [];
@@ -182,16 +211,15 @@ export class Bot {
   roundEnds = 0;
   matchEnds = 0;
   private seq = 0;
+  private ident: Identity | null = null;
   private timers: unknown[] = [];
   private readonly clock: Clock;
   private readonly opts: Required<Omit<BotOptions, 'faults' | 'connect'>> & { faults: LinkFaults; connect?: () => Transport };
-  private faultSeed = 1;
 
   constructor(hub: Hub | null, clock: Clock, name: string, opts: BotOptions = {}) {
     this.name = name;
     this.clock = clock;
-    this.opts = { attackEveryMs: 800, dieAfterMs: [3000, 15000], rematch: true, autoReady: true, random: Math.random, faults: {}, cleanHandshake: true, record: true, ...opts };
-    this.faultSeed = Math.floor(this.opts.random() * 1e9);
+    this.opts = { attackEveryMs: 800, dieAfterMs: [3000, 15000], rematch: true, autoReady: true, random: Math.random, faults: {}, cleanHandshake: true, record: true, rejoin: true, ...opts };
     this.conn = new Connection({
       clock,
       storage: null,
@@ -205,7 +233,8 @@ export class Bot {
         }
         const clean = this.opts.cleanHandshake && !this.id;
         const f = clean ? { latencyMs: this.opts.faults.latencyMs } : this.opts.faults;
-        const link = createMemoryLink({ ...f, seed: this.faultSeed++ }, clock);
+        // Fresh random seed per link: consecutive seeds give correlated first draws (the handshake frame).
+        const link = createMemoryLink({ ...f, seed: Math.floor(this.opts.random() * 2 ** 31) + 1 }, clock);
         this.links.push(link);
         if (this.links.length > 4) this.links.shift();
         if (this.offline) link.cut();
@@ -214,6 +243,15 @@ export class Bot {
       },
     });
     this.conn.onAny((m) => this.onMsg(m));
+    // Like a player pressing "join again" on the lost-seat notice.
+    // Retried until it gets in (a join attempt while still offline fails the same way).
+    this.conn.onState((st) => {
+      if (st.status !== 'lost' || !this.opts.rejoin) return;
+      if (this.ident) this.lapsedIds.add(this.ident.id);
+      this.stop();
+      const code = this.conn.lostRoom?.code ?? this.room?.code;
+      if (code) clock.setTimeout(() => !this.halted && this.conn.state.status === 'lost' && this.conn.join(code, this.name), 1000);
+    });
   }
 
   of<T extends ServerMsg['t']>(t: T): ServerMsgOf<T>[] {
@@ -257,6 +295,10 @@ export class Bot {
     if (m.t === 'matchEnd') this.matchEnds++;
     switch (m.t) {
       case 'welcome':
+        if (!m.resumed || !this.ident) {
+          this.ident = { id: m.you, sentSeqs: [], garbageLines: 0 };
+          this.identities.push(this.ident);
+        }
         this.id = m.you;
         this.room = m.room;
         break;
@@ -277,6 +319,7 @@ export class Bot {
         if (ids.has(m.id)) this.dupGarbage++;
         ids.add(m.id);
         this.garbageLines += m.lines;
+        if (this.ident) this.ident.garbageLines += m.lines;
         break;
       }
       case 'dead':
@@ -311,6 +354,7 @@ export class Bot {
       const lines = 1 + Math.floor(r() * 4);
       this.seq++;
       this.sentSeqs.push(this.seq);
+      this.ident?.sentSeqs.push(this.seq);
       this.attackLines += lines;
       this.send({ t: 'attack', lines, seq: this.seq });
       this.send({ t: 'board', cells: encodeBoard(emptyRows()), pending: 0, pieces: this.seq, hold: null });
@@ -330,4 +374,38 @@ export class Bot {
 let emptyCache: number[] | null = null;
 function emptyRows(): number[] {
   return (emptyCache ??= Array.from({ length: 200 }, () => 0));
+}
+
+/**
+ * Balance the books after a run (throws on the first discrepancy):
+ *   - per seat: the room service saw that seat's attacks exactly once, in order; a seat given up past the grace may
+ *     miss its last ones (the client drops its queue when it gives up), never have extras or a gap
+ *   - per seat: garbage lines received == lines the server sent it (a given-up seat: at most that), no duplicate ids
+ *   - garbage the server sent == garbage the rooms routed
+ */
+export function checkBooks(tap: Wiretap, routedLines: number, bots: Bot[]) {
+  const fail = (msg: string) => {
+    throw new Error(`books: ${msg}`);
+  };
+  let sentToAll = 0;
+  for (const n of tap.garbageTo.values()) sentToAll += n;
+  if (sentToAll !== routedLines) fail(`garbage sent to sessions ${sentToAll} != routed ${routedLines}`);
+  let received = 0;
+  let lapsedSeats = 0;
+  let attacks = 0;
+  for (const b of bots) {
+    if (b.dupGarbage) fail(`${b.name}: ${b.dupGarbage} duplicate garbage ids`);
+    for (const id of b.identities) {
+      const lapsed = b.lapsedIds.has(id.id);
+      if (lapsed) lapsedSeats++;
+      const seen = tap.attacks.get(id.id) ?? [];
+      const want = lapsed ? id.sentSeqs.slice(0, seen.length) : id.sentSeqs;
+      if (JSON.stringify(seen) !== JSON.stringify(want)) fail(`${b.name} (${id.id}${lapsed ? ', lapsed' : ''}): server saw attacks ${JSON.stringify(seen)}, client sent ${JSON.stringify(id.sentSeqs)}`);
+      const to = tap.garbageTo.get(id.id) ?? 0;
+      if (lapsed ? id.garbageLines > to : id.garbageLines !== to) fail(`${b.name} (${id.id}): received ${id.garbageLines} garbage lines, server sent ${to}`);
+      received += id.garbageLines;
+      attacks += seen.length;
+    }
+  }
+  return { routedLines, receivedLines: received, attacksSeen: attacks, lapsedSeats };
 }

@@ -287,19 +287,26 @@ describe('rooms: connections', () => {
     expect(b.of('dead').length).toBe(0);
   });
 
-  it('reconnect after 10 s: out for that round, still in the match, plays the next round', () => {
+  it('reconnect after 10 s: out for that round and the seat is given up; joining again waits for the next round', () => {
     const srv = server();
-    const { bots, host } = room(srv, 3, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    const { bots, host, code } = room(srv, 3, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9, rejoin: false });
     readyAll(srv, bots);
     host.send({ t: 'start' });
     srv.clock.advance(COUNTDOWN_MS + 1000);
     const b = bots[1];
+    const oldId = b.id;
     b.goOffline();
     srv.clock.advance(RECONNECT_GRACE_MS + 4500);
-    expect(bots[0].of('dead')).toMatchObject([{ player: b.id, place: 3 }]);
+    expect(bots[0].of('dead')).toMatchObject([{ player: oldId, place: 3 }]);
+    expect(bots[0].room!.players.map((p) => p.id)).not.toContain(oldId);
+    // The client gave up too and offers the room again.
+    expect(b.conn.state.status).toBe('lost');
+    expect(b.conn.lostRoom).toEqual({ code, name: 'P1' });
     b.goOnline();
-    srv.clock.advance(3000);
-    expect(b.of('resume').at(-1)!.round!.alive).not.toContain(b.id);
+    b.conn.join(code, 'P1');
+    srv.clock.advance(500);
+    expect(b.id).not.toBe(oldId);
+    expect(b.me).toMatchObject({ waiting: true, alive: false });
     bots[2].send({ t: 'dead', at: 100 });
     srv.clock.advance(ROUND_SETTLE_MS + ROUND_RESULT_MS + 100);
     expect(b.of('start').at(-1)!.players).toContain(b.id);

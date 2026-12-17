@@ -67,8 +67,6 @@ interface Member {
   /** Plays in the current match. */
   inMatch: boolean;
   connected: boolean;
-  /** Disconnected longer than the grace: out of rounds until it comes back. */
-  lapsed: boolean;
   rematch: boolean;
   sendCarry: number;
   recvCarry: number;
@@ -208,7 +206,6 @@ export class Room {
       waiting: seat !== null && inGame,
       inMatch: false,
       connected: true,
-      lapsed: false,
       rematch: false,
       sendCarry: 0,
       recvCarry: 0,
@@ -222,7 +219,7 @@ export class Room {
     return seat === null;
   }
 
-  /** The member left for good (leave message, or lapsed in the lobby). */
+  /** The member is gone for good (leave message, or disconnected past the grace). */
   removeMember(id: PlayerId): void {
     const m = this.members.get(id);
     if (!m) return;
@@ -267,7 +264,6 @@ export class Room {
     }
     m.s = s;
     m.connected = true;
-    m.lapsed = false;
     this.clearGrace(s.id);
     this.cancelEmpty();
     s.welcome(this.view(), { spectator: m.seat === null, resumed: true });
@@ -275,21 +271,15 @@ export class Room {
     this.broadcastRoom();
   }
 
+  /**
+   * Disconnected past the grace: out of the round and out of the room. The client forgets its token at the same
+   * moment (client/net/connection.ts) and offers to join again, as a new player who waits for the next round.
+   */
   private lapse(id: PlayerId) {
     const m = this.members.get(id);
     if (!m || m.connected) return;
-    m.lapsed = true;
     this.env.log(`room ${this.code}: ${id} lapsed`);
-    if (this.phase === 'lobby') {
-      // Nobody waits for a lobby ghost: free the seat and the name.
-      this.removeMember(id);
-      return;
-    }
-    m.ready = false;
-    if (this.round && !this.round.ended && this.round.alive.has(id)) this.eliminate(id, this.elapsed());
-    if (this.hostId === id) this.migrateHost();
-    this.checkRematch();
-    this.broadcastRoom();
+    this.removeMember(id);
   }
 
   private freeSeat(): number | null {
@@ -302,7 +292,7 @@ export class Room {
   /** Host = earliest joiner still here: connected seated players first, then connected spectators, then anyone. */
   private migrateHost() {
     const ms = [...this.members.values()].sort((a, b) => a.order - b.order);
-    const pick = ms.find((m) => m.connected && !m.lapsed && m.seat !== null) ?? ms.find((m) => m.connected && !m.lapsed) ?? ms[0];
+    const pick = ms.find((m) => m.connected && m.seat !== null) ?? ms.find((m) => m.connected) ?? ms[0];
     if (pick && pick.s.id !== this.hostId) {
       this.env.log(`room ${this.code}: host ${this.hostId} -> ${pick.s.id}`);
       this.hostId = pick.s.id;
@@ -440,7 +430,7 @@ export class Room {
 
   /** Members who play the current match (or would, for a new one). */
   private matchPlayers(): Member[] {
-    return [...this.members.values()].filter((m) => m.seat !== null && m.inMatch && !(m.lapsed && !m.connected));
+    return [...this.members.values()].filter((m) => m.seat !== null && m.inMatch);
   }
 
   private start(s: Session) {
@@ -503,8 +493,6 @@ export class Room {
     });
     this.broadcast({ t: 'start', round: this.roundNo, seed: this.round.seed, startAt: this.round.startAt, players: ids, settings: this.settings });
     this.updateTargets(true);
-    // Someone already gone for longer than the grace does not get a board this round.
-    for (const m of players) if (!m.connected && m.lapsed) this.eliminate(m.s.id, 0);
     this.broadcastRoom();
   }
 
@@ -592,8 +580,6 @@ export class Room {
       if (!m.rematch) m.ready = false;
       m.rematch = false;
     }
-    // Ghosts gone for longer than the grace leave now.
-    for (const m of [...this.members.values()]) if (m.lapsed && !m.connected && this.members.has(m.s.id)) this.removeMember(m.s.id);
   }
 
   private setPhase(phase: RoomPhase, endsAt: number | null, then?: () => void) {
