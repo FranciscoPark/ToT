@@ -145,3 +145,10 @@
 - 이유: 원안이 정하지 않은 조작 세부와 시험 가능성.
 - 다른 안: 0/9 키 없이 대기실 설정으로만 바꾸기.
 - 바꾸면 건드리는 곳: `client/play/PlayField.tsx`(키 처리), `client/play/input.ts`, `client/play/loop.ts`(`CATCHUP_MS`).
+
+## 19. 로비 레인: 화면과 저장에서 정한 것들
+- 상태: 임시 결정(lobby)
+- 지금 정한 것: (1) 방을 나가거나 연결이 `lost`가 되면 store가 방 상태를 비우고 홈으로 돌아간다(`client/store/store.ts`의 `onState`에 추가). (2) 새로고침하면 홈 화면이 저장된 세션으로 `conn.resume()`을 호출하고 "돌아가는 중"을 보여 준다. 만료되면 안내 문구와 함께 폼으로. (3) 가입 시 방이 가득 차면 서버가 관전자로 받고, `roomFull` 오류가 오면 "관전자로 입장" 버튼을 보인다. (4) 마지막 공격 방식은 끌 수 없다. 한 동작에 키 최대 3개, 다른 동작의 하나뿐인 키는 가져올 수 없다. 1~5와 Esc는 바인딩 불가. (5) DAS 50~400, ARR 0~100, SDF 5~40으로 제한. (6) 소리 설정(음량 0~1, 음소거)은 `client/settings/sound.ts`의 `loadSound`(localStorage `tot.sound`), 마지막 닉네임은 `tot.name`. (7) 결과 화면의 "보낸 줄"은 `roundEnd`를 합산한 값이라 매치 중간에 새로고침하면 이전 라운드 분이 빠진다. (8) 핸디캡은 방장이 각 좌석 줄의 "보내기 ½/받기 ½" 토글로 바꾼다. (9) "다시 하기"는 `ready` 표시로 누가 눌렀는지 보인다.
+- 이유: 원안이 정하지 않은 화면 세부.
+- 다른 안: 서버가 누적 보낸 줄을 `matchEnd`에 실어 주기.
+- 바꾸면 건드리는 곳: `client/lobby/`, `client/settings/sound.ts`, `client/store/store.ts`.
