@@ -33,7 +33,7 @@ export function comboRows(): [number, number | null, number][] {
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String((ms % 60000) / 1000).padStart(2, '0')}`;
 
 /** A button that opens the how-to-play dialog: goal, controls (your own keys), the attack table, defence. */
-export function HowToPlayButton({ className = 'btn ghost' }: { className?: string }) {
+export function HowToPlayButton({ className = 'lb-btn ghost' }: { className?: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   return (
@@ -83,7 +83,7 @@ export function HowToPlayDialog({ onClose }: { onClose: () => void }) {
       <div ref={boxRef} className="dialog howto" role="dialog" aria-modal="true" aria-labelledby="howto-title" data-testid="howto">
         <header className="dialog-head">
           <h2 id="howto-title">{t('help.title')}</h2>
-          <button ref={closeRef} type="button" className="btn ghost small" data-testid="howto-close" onClick={onClose}>
+          <button ref={closeRef} type="button" className="lb-btn ghost small" data-testid="howto-close" onClick={onClose}>
             {t('help.close')}
           </button>
         </header>

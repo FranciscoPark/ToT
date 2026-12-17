@@ -43,7 +43,7 @@ export function RoomScreen() {
     return () => clearTimeout(id);
   }, [lastError]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!room || !me) return <main className="lobby room-screen" data-testid="room" />;
+  if (!room || !me) return <main className="lobby lb-room-screen" data-testid="room" />;
   const isHost = room.hostId === me.id;
   const mine = room.players.find((p) => p.id === me.id);
   const url = inviteUrl(room.code, lanUrls);
@@ -55,17 +55,17 @@ export function RoomScreen() {
   };
 
   return (
-    <main className="lobby room-screen" data-testid="room" data-host={isHost ? 'me' : 'other'}>
-      <header className="room-head">
+    <main className="lobby lb-room-screen" data-testid="room" data-host={isHost ? 'me' : 'other'}>
+      <header className="lb-room-head">
         <div>
           <p className="eyebrow">{t('room.code')}</p>
-          <p className="room-code" data-testid="room-code">
+          <p className="lb-room-code" data-testid="room-code">
             {room.code}
           </p>
         </div>
         <InviteLink url={url} />
         <HowToPlayButton />
-        <button type="button" className="btn ghost" data-testid="leave" onClick={leave}>
+        <button type="button" className="lb-btn ghost" data-testid="leave" onClick={leave}>
           {t('room.leave')}
         </button>
       </header>
@@ -77,18 +77,18 @@ export function RoomScreen() {
       )}
 
       <div className="room-grid">
-        <section className="panel" aria-labelledby="players-h">
+        <section className="lb-panel" aria-labelledby="players-h">
           <div className="panel-head">
             <h2 id="players-h">{t('room.players', { n: room.players.length, max: MAX_PLAYERS })}</h2>
             <span className="muted" data-testid="ready-count">
               {t('room.readyCount', { n: ready, total: room.players.length })}
             </span>
           </div>
-          <ul className="seats" data-testid="players">
+          <ul className="lb-seats" data-testid="players">
             {seatSlots(room).map((p, i) =>
               p ? <SeatRow key={p.id} p={p} meId={me.id} hostId={room.hostId} isHost={isHost} /> : (
-                <li key={`empty-${i}`} className="seat empty">
-                  <span className="seat-no">{i + 1}</span>
+                <li key={`empty-${i}`} className="lb-seat empty">
+                  <span className="lb-seat-no">{i + 1}</span>
                   <span className="muted">{t('room.emptySeat')}</span>
                 </li>
               ),
@@ -99,7 +99,7 @@ export function RoomScreen() {
             {mine ? (
               <button
                 type="button"
-                className={mine.ready ? 'btn' : 'btn primary'}
+                className={mine.ready ? 'lb-btn' : 'lb-btn primary'}
                 data-testid="ready"
                 aria-pressed={mine.ready}
                 onClick={() => send({ t: 'ready', ready: !mine.ready })}
@@ -112,7 +112,7 @@ export function RoomScreen() {
               </p>
             )}
             {isHost && (
-              <button type="button" className="btn primary" data-testid="start" disabled={!startable} onClick={() => send({ t: 'start' })}>
+              <button type="button" className="lb-btn primary" data-testid="start" disabled={!startable} onClick={() => send({ t: 'start' })}>
                 {t('room.start')}
               </button>
             )}
@@ -120,15 +120,18 @@ export function RoomScreen() {
           <p className="muted hint" data-testid="start-hint">
             {isHost ? (startable ? t('room.canStart') : t('room.needReady', { n: missingReady(room) })) : t('room.waitHost')}
           </p>
+        </section>
 
-          <div className="spectators" data-testid="spectators">
-            <h3>{t('room.spectators', { n: room.spectators.length })}</h3>
+        <div className="room-side">
+          <SettingsPanel isHost={isHost} />
+        <section className="lb-panel spectators" data-testid="spectators" aria-labelledby="spec-h">
+            <h2 id="spec-h">{t('room.spectators', { n: room.spectators.length })}</h2>
             {room.spectators.length === 0 ? (
               <p className="muted">{t('room.noSpectators')}</p>
             ) : (
               <ul className="chips">
                 {room.spectators.map((s) => (
-                  <li key={s.id} className={s.connected ? 'chip' : 'chip off'}>
+                  <li key={s.id} className={s.connected ? 'lb-chip' : 'lb-chip off'}>
                     {s.name}
                     {s.id === me.id && <small>{t('room.you')}</small>}
                     {s.id === room.hostId && <b className="badge host">{t('room.host')}</b>}
@@ -137,13 +140,13 @@ export function RoomScreen() {
               </ul>
             )}
             {mine ? (
-              <button type="button" className="btn ghost small" data-testid="to-spectate" onClick={() => send({ t: 'spectate', on: true })}>
+              <button type="button" className="lb-btn ghost small" data-testid="to-spectate" onClick={() => send({ t: 'spectate', on: true })}>
                 {t('room.watch')}
               </button>
             ) : (
               <button
                 type="button"
-                className="btn ghost small"
+                className="lb-btn ghost small"
                 data-testid="to-seat"
                 disabled={room.players.length >= MAX_PLAYERS}
                 title={room.players.length >= MAX_PLAYERS ? t('room.noSeat') : undefined}
@@ -152,10 +155,8 @@ export function RoomScreen() {
                 {t('room.sit')}
               </button>
             )}
-          </div>
-        </section>
-
-        <SettingsPanel isHost={isHost} />
+          </section>
+        </div>
       </div>
     </main>
   );
@@ -166,10 +167,12 @@ function SeatRow({ p, meId, hostId, isHost }: { p: PlayerView; meId: string; hos
   const handicapped = p.handicap.send !== 1 || p.handicap.receive !== 1;
   const setHandicap = (patch: Partial<PlayerView['handicap']>) => send({ t: 'handicap', player: p.id, handicap: { ...p.handicap, ...patch } });
   return (
-    <li className={`seat${p.id === meId ? ' me' : ''}${p.connected ? '' : ' off'}`} data-testid="seat" data-name={p.name} data-ready={p.ready} data-host={p.id === hostId}>
-      <span className="seat-no">{p.seat + 1}</span>
-      <span className="seat-name">
-        {p.name}
+    <li className={`lb-seat${p.id === meId ? ' me' : ''}${p.connected ? '' : ' off'}`} data-testid="seat" data-name={p.name} data-ready={p.ready} data-host={p.id === hostId}>
+      <span className="lb-seat-no">{p.seat + 1}</span>
+      <span className="lb-seat-name">
+        <span className="seat-text" title={p.name}>
+          {p.name}
+        </span>
         {p.id === meId && <small>{t('room.you')}</small>}
         {p.id === hostId && (
           <b className="badge host" data-testid="host-badge">
@@ -186,7 +189,7 @@ function SeatRow({ p, meId, hostId, isHost }: { p: PlayerView; meId: string; hos
           <span className="muted">{t('room.notReady')}</span>
         )}
       </span>
-      <span className="seat-handicap">
+      <span className="lb-seat-handicap">
         {isHost ? (
           <>
             <button type="button" className="toggle" aria-pressed={p.handicap.send === 0.5} data-testid="handicap-send" onClick={() => setHandicap({ send: p.handicap.send === 1 ? 0.5 : 1 })}>
@@ -215,7 +218,7 @@ function SettingsPanel({ isHost }: { isHost: boolean }) {
   if (!settings) return null;
   const wins = Array.from({ length: MAX_WINS_TO_MATCH - MIN_WINS_TO_MATCH + 1 }, (_, i) => MIN_WINS_TO_MATCH + i);
   return (
-    <section className="panel" aria-labelledby="settings-h" data-testid="settings-panel">
+    <section className="lb-panel" aria-labelledby="settings-h" data-testid="settings-panel">
       <div className="panel-head">
         <h2 id="settings-h">{t('room.settings')}</h2>
         {!isHost && <span className="muted">{t('room.settingsReadonly')}</span>}
@@ -223,7 +226,7 @@ function SettingsPanel({ isHost }: { isHost: boolean }) {
 
       <fieldset className="setting" disabled={!isHost}>
         <legend>{t('room.wins')}</legend>
-        <div className="segmented" role="radiogroup" aria-label={t('room.wins')}>
+        <div className="lb-segmented" role="radiogroup" aria-label={t('room.wins')}>
           {wins.map((n) => (
             <button
               key={n}
@@ -241,12 +244,12 @@ function SettingsPanel({ isHost }: { isHost: boolean }) {
 
       <fieldset className="setting" disabled={!isHost}>
         <legend>{t('room.targeting')}</legend>
-        <div className="checks">
+        <div className="lb-checks">
           {TARGET_MODES.map((m: TargetMode) => {
             const on = settings.allowedTargeting.includes(m);
             const last = on && settings.allowedTargeting.length === 1;
             return (
-              <label key={m} className="check">
+              <label key={m} className="lb-check">
                 <input
                   type="checkbox"
                   checked={on}
@@ -264,7 +267,7 @@ function SettingsPanel({ isHost }: { isHost: boolean }) {
 
       <fieldset className="setting" disabled={!isHost}>
         <legend>{t('room.tspin')}</legend>
-        <div className="segmented" role="radiogroup" aria-label={t('room.tspin')}>
+        <div className="lb-segmented" role="radiogroup" aria-label={t('room.tspin')}>
           <button type="button" role="radio" aria-checked={!settings.tspinBonus} data-testid="tspin-off" onClick={() => send({ t: 'settings', settings: { tspinBonus: false } })}>
             {t('room.tspin.off')}
           </button>
@@ -303,8 +306,8 @@ function InviteLink({ url }: { url: string }) {
         {t('room.invite')}
       </label>
       <div className="invite-row">
-        <input id="invite-url" ref={input} className="input" data-testid="invite-url" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
-        <button type="button" className="btn" data-testid="copy-invite" onClick={copy}>
+        <input id="invite-url" ref={input} className="lb-input" data-testid="invite-url" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        <button type="button" className="lb-btn" data-testid="copy-invite" onClick={copy}>
           {state === 'copied' ? t('room.copied') : t('room.copy')}
         </button>
       </div>
