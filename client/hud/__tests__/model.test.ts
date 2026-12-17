@@ -27,8 +27,8 @@ describe('opponent rails', () => {
   });
   it('6 players: 2 left, 3 right, keys 1-5 in seat order', () => {
     const s = stateOf({ players: 6 });
-    expect(railOpponents(s, 'left').map((o) => [o.id, o.key])).toEqual([['p2', 1], ['p3', 2]]);
-    expect(railOpponents(s, 'right').map((o) => [o.id, o.key])).toEqual([['p4', 3], ['p5', 4], ['p6', 5]]);
+    expect(railOpponents(s, 'left').map((o) => [o.id, o.hotkey])).toEqual([['p2', 1], ['p3', 2]]);
+    expect(railOpponents(s, 'right').map((o) => [o.id, o.hotkey])).toEqual([['p4', 3], ['p5', 4], ['p6', 5]]);
   });
   it('marks my target and who aims at me', () => {
     const s = stateOf({ players: 4, targets: { p1: 'p3', p2: 'p1', p3: 'p4', p4: 'p1' } });
@@ -54,7 +54,7 @@ describe('opponent rails', () => {
     const s = stateOf({ players: 4, spectator: true });
     expect(railOpponents(s, 'left')).toEqual([]);
     expect(railOpponents(s, 'right')).toEqual([]);
-    expect(opponents(s).map((o) => [o.id, o.key])).toEqual([['p1', null], ['p2', null], ['p3', null], ['p4', null]]);
+    expect(opponents(s).map((o) => [o.id, o.hotkey])).toEqual([['p1', null], ['p2', null], ['p3', null], ['p4', null]]);
   });
   it('a player who joined mid-round (not in the round) is not drawn', () => {
     const s = stateOf({ players: 3 });

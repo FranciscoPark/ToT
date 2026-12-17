@@ -75,8 +75,8 @@ describe('garbage meter', () => {
     expect(meter(8)).toContain('data-danger="false"');
     const m = meter(9);
     expect(m).toContain('data-danger="true"');
-    expect(m).toContain('>9<');
-    expect(meter(0)).not.toContain('garbage-meter-n');
+    expect(m).toContain('aria-valuenow="9"');
+    expect(meter(0)).toContain('aria-valuenow="0"');
   });
 });
 
@@ -124,13 +124,15 @@ describe('overlays (rendered)', () => {
     load({ players: 3, phase: 'countdown' });
     expect(overlay()).toContain('data-testid="countdown"');
   });
-  it('KO banner for me, with my place, only while the round runs', () => {
+  it('KO chip for me in the top bar, with my place, only while the round runs', () => {
+    const bar = () => renderToStaticMarkup(createElement(TopBar));
     load({ players: 4, out: { p1: 4 } });
-    const h = overlay();
+    const h = bar();
     expect(h).toContain('data-testid="ko"');
-    expect(h).toContain('4위');
+    expect(h).toContain('KO 4위');
+    expect(overlay()).toBe('');
     load({ players: 4 });
-    expect(overlay()).not.toContain('data-testid="ko"');
+    expect(bar()).not.toContain('data-testid="ko"');
   });
   it('round result lists the ranking', () => {
     load({ players: 3, phase: 'roundEnd' });

@@ -16,10 +16,8 @@ export function GarbageMeter() {
       aria-valuenow={m.pending}
       data-danger={m.danger}
       data-testid="garbage-meter"
+      title={String(m.pending)}
       style={{ ['--fill' as string]: m.fill }}
-    >
-      <span className="garbage-meter-fill" />
-      {m.pending > 0 && <span className="garbage-meter-n">{m.pending}</span>}
-    </div>
+    />
   );
 }

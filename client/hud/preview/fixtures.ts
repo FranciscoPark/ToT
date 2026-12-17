@@ -31,6 +31,9 @@ export interface ScenarioOptions {
   disconnected?: string[];
   conn?: ConnState;
   allowed?: TargetMode[];
+  seed?: number;
+  /** 12-character nicknames (the longest allowed). */
+  longNames?: boolean;
 }
 
 export const NAMES = ['나', '민준', '서연', '하준', '지우', '도윤'];
@@ -43,10 +46,10 @@ export function stackBoard(height: number, seed = 0): string {
   return encodeBoard(cells);
 }
 
-export function playerViews(n: number, opts: Pick<ScenarioOptions, 'out' | 'myMode' | 'disconnected'> = {}): PlayerView[] {
+export function playerViews(n: number, opts: Pick<ScenarioOptions, 'out' | 'myMode' | 'disconnected' | 'longNames'> = {}): PlayerView[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `p${i + 1}`,
-    name: NAMES[i],
+    name: opts.longNames ? `${NAMES[i]}가나다라마바사아자차카${i}`.slice(0, 12) : NAMES[i],
     seat: i,
     ready: true,
     connected: !opts.disconnected?.includes(`p${i + 1}`),
@@ -79,7 +82,7 @@ export function scenario(o: ScenarioOptions): Scenario {
   const msgs: ServerMsg[] = [
     { t: 'welcome', you: meId, token: 'tok', spectator: !!o.spectator, room: room('lobby'), serverNow: now, lanUrls: [], resumed: false, ack: 0 },
     { t: 'room', room: room('lobby') },
-    { t: 'start', round: 3, seed: 1, startAt, players: ids, settings },
+    { t: 'start', round: 3, seed: o.seed ?? 1, startAt, players: ids, settings },
     { t: 'room', room: room(phase) },
   ];
   ids.forEach((id, i) => {

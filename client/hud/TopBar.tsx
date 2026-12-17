@@ -1,7 +1,8 @@
+import { useMemo } from 'react';
 import { useI18n, type T } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
 import { TARGET_MODES, type TargetMode } from '../../shared/index.ts';
-import { badgeOf, elapsedMs, isSpectator, topBarOf, type BadgeVM } from './model.ts';
+import { badgeOf, elapsedMs, formatClock, iAmOut, myPlace, stageFor, topBarOf, type BadgeVM } from './model.ts';
 import { useNow } from './useNow.ts';
 import './hud.css';
 
@@ -29,35 +30,64 @@ export function ModeSwitch({ modes, mode, t }: { modes: TargetMode[]; mode: Targ
   );
 }
 
+/** Elapsed time and sudden-death stage. The only part of the bar that ticks (4 times a second while a round runs). */
+function Clock({ t }: { t: T }) {
+  const room = useStore((s) => s.room);
+  const round = useStore((s) => s.round);
+  const roundEnd = useStore((s) => s.roundEnd);
+  const phase = room?.phase;
+  const now = useNow(phase === 'playing' || phase === 'countdown', 250);
+  const elapsed = elapsedMs({ room, round, roundEnd }, now, (ms) => store.conn.toLocal(ms));
+  const stage = stageFor(phase, elapsed);
+  return (
+    <>
+      <span className="clock" data-testid="clock">{formatClock(elapsed)}</span>
+      {stage > 0 && (
+        <span className="hud-chip hud-chip-danger" data-testid="stage">
+          {t('hud.suddenDeath', { n: stage })}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Badge({ t }: { t: T }) {
+  const conn = useStore((s) => s.conn);
+  const now = useNow(conn.status === 'reconnecting', 250);
+  return <ConnBadge b={badgeOf({ conn }, now)} t={t} />;
+}
+
 /** Room code, round, elapsed time, sudden-death stage, target mode switch, connection badge. */
 export function TopBar() {
   const { t } = useI18n();
-  const state = useStore((s) => s);
-  const phase = state.room?.phase;
-  const ticking = phase === 'playing' || phase === 'countdown';
-  const now = useNow(ticking || state.conn.status === 'reconnecting', 250);
-  const vm = topBarOf(state, elapsedMs(state, now, (ms) => store.conn.toLocal(ms)));
-  const spectator = isSpectator(state);
+  const room = useStore((s) => s.room);
+  const round = useStore((s) => s.round);
+  const me = useStore((s) => s.me);
+  const places = useStore((s) => s.places);
+  const dead = useStore((s) => s.local.dead);
+  const out = iAmOut({ me, places, local: { dead } }) && room?.phase === 'playing';
+  const place = myPlace({ me, places });
+  const vm = useMemo(() => topBarOf({ room, round, me, places, local: { dead } }, 0), [room, round, me, places, dead]);
   return (
     <header className="top-bar" data-testid="top-bar">
       <div className="top-left">
-        <span className="room-code" data-testid="room-code" aria-label={t('hud.room')}>
+        <span className="hud-code" data-testid="room-code" aria-label={t('hud.room')}>
           {vm.code}
         </span>
-        {spectator && <span className="chip" data-testid="spectating">{t('hud.spectating')}</span>}
+        {me?.spectator && <span className="hud-chip" data-testid="spectating">{t('hud.spectating')}</span>}
       </div>
       <div className="top-mid">
         <span data-testid="round">{t('hud.round', { n: vm.round })}</span>
-        <span className="clock" data-testid="clock">{vm.clock}</span>
-        {vm.stage > 0 && (
-          <span className="chip chip-danger" data-testid="stage">
-            {t('hud.suddenDeath', { n: vm.stage })}
+        <Clock t={t} />
+        {out && (
+          <span className="hud-chip hud-chip-danger" data-testid="ko" role="status" title={t('hud.koWatching')}>
+            KO{place !== null ? ` ${t('hud.place', { n: place })}` : ''}
           </span>
         )}
       </div>
       <div className="top-right">
         {vm.modes.length > 1 && <ModeSwitch modes={vm.modes} mode={vm.mode} t={t} />}
-        <ConnBadge b={badgeOf(state, now)} t={t} />
+        <Badge t={t} />
       </div>
     </header>
   );
