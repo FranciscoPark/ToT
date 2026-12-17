@@ -34,6 +34,13 @@ export interface ChannelStats {
   duplicates: number;
 }
 
+/** What a page must keep to carry its stream across a reload (sessionStorage): see ReliableChannel.state(). */
+export interface ChannelState<Out> {
+  nextSeq: number;
+  received: number;
+  outbox: { seq: number; msg: Out }[];
+}
+
 export class ReliableChannel<Out extends { t: string }, In> {
   private nextSeq = 1;
   private outbox: { seq: number; msg: Out; sentAt: number }[] = [];
@@ -48,6 +55,19 @@ export class ReliableChannel<Out extends { t: string }, In> {
   constructor(opts: ChannelOptions) {
     this.opts = opts;
     this.resendMs = opts.resendMs ?? 1000;
+  }
+
+  /** The durable part of the stream (sequence numbers and the unacked outbox), to survive a page reload. */
+  state(): ChannelState<Out> {
+    return { nextSeq: this.nextSeq, received: this.received, outbox: this.outbox.map((o) => ({ seq: o.seq, msg: o.msg })) };
+  }
+
+  /** Continue a stream saved with state() (a reloaded page): unacked messages go out again on the next attach. */
+  restore(st: ChannelState<Out>): void {
+    this.nextSeq = st.nextSeq;
+    this.received = st.received;
+    this.outbox = st.outbox.map((o) => ({ seq: o.seq, msg: o.msg, sentAt: 0 }));
+    this.early.clear();
   }
 
   /** Highest sequence number received in order (send it in the resume handshake). */

@@ -1,5 +1,5 @@
 // Server stability over real WebSockets: many rooms of scripted 6-player matches through a fault-injecting proxy
-// (latency, jitter, sockets killed at random), a player gone past the 10 s grace, the host killed mid-round, and a
+// (latency, jitter, sockets killed at random), drops inside and past the 10 s grace, a host that never comes back, and a
 // flood of malformed frames from raw sockets. The books must balance: every attack reached the room service exactly
 // once and in order, and garbage routed == garbage received with no duplicate ids.
 import { createServer } from 'node:http';
@@ -152,33 +152,54 @@ await test(`${ROOMS} rooms x 6 players over real sockets with latency, jitter an
   await waitFor(() => registry.roomCount === 0 && hub.sessionCount === 0, 15_000, 'rooms and sessions gone after everyone left');
 });
 
-await test('past the 10 s grace over real sockets: out of the round and the room, joins again for the next round; host killed mid-round migrates', async () => {
-  const { bots, host, code } = await openRoom('G', 2);
+await test('real sockets: back inside the grace keeps playing; past the grace out for the round, back next round with wins intact; never back is released', async () => {
+  const { bots, host } = await openRoom('G', 3);
   for (const b of bots) b.halt();
-  // Nobody dies on their own: the round only ends when we say so.
-  await waitFor(() => host.room?.phase === 'playing', 10_000, 'playing');
-  const gone = bots[2];
-  const goneId = gone.id;
-  gone.goOffline();
+  const until = (cond, what, ms = 20_000) => waitFor(cond, ms, what);
+  const finishRound = async (winner, n) => {
+    for (const b of bots) if (b !== winner && b.conn.state.status === 'connected') b.send({ t: 'dead', at: 1 });
+    await until(() => winner.roundEnds >= n, `round ${n} end`);
+  };
+  const [, x, y] = bots;
+  // Round 1: x wins (so it has a win to keep).
+  await until(() => host.room?.phase === 'playing', 'round 1 playing');
+  await finishRound(x, 1);
+  assert(x.of('roundEnd')[0].winner === x.id, 'x won round 1');
+  // Round 2: x drops 3 s (inside the grace): same seat, still alive.
+  await until(() => x.of('start').length >= 2 && x.room?.phase === 'playing', 'round 2 playing');
+  const xId = x.id;
+  x.goOffline();
+  await sleep(3000);
+  x.goOnline();
+  await until(() => x.conn.state.status === 'connected', 'x back inside the grace');
+  assert(x.id === xId && x.of('welcome').at(-1).resumed, 'same seat');
+  assert(!y.of('dead').some((d) => d.player === xId), 'not eliminated inside the grace');
+  // x drops past the grace; the host drops and never comes back.
+  x.goOffline();
   host.goOffline();
   await sleep(RECONNECT_GRACE_MS + 1500);
-  // The earliest joiner still connected (lowest seat: seats follow join order) is the new host.
-  const rest = bots.filter((b) => b !== gone && b !== host);
-  const firstSeat = rest[0].room.players.slice().sort((a, b) => a.seat - b.seat)[0];
-  const other = rest.find((b) => b.id === firstSeat.id);
-  assert(other, `first seat ${firstSeat.id} is one of the remaining players`);
-  assert(other.room.hostId === other.id, `host migrated to ${other.room.hostId}, expected ${other.id}`);
-  assert(other.of('dead').some((d) => d.player === goneId), 'the lapsed player was eliminated');
-  assert(!other.room.players.some((p) => p.id === goneId || p.id === host.id), 'lapsed seats are free');
-  assert(gone.conn.state.status === 'lost' && gone.conn.lostRoom?.code === code, 'the client gave up and offers the room');
-  gone.goOnline();
-  gone.conn.join(code, gone.name);
-  await waitFor(() => gone.me?.waiting === true, 10_000, 'joined again, waiting for the next round');
-  // End the round: everyone still alive but `other` tops out.
-  for (const b of rest) if (b !== other) b.send({ t: 'dead', at: 1 });
-  await waitFor(() => other.of('roundEnd').length > 0, 10_000, 'round end');
-  assert(other.of('roundEnd')[0].winner === other.id, 'last one standing won');
-  await waitFor(() => gone.of('start').some((st) => st.players.includes(gone.id)), 15_000, 'the player who came back plays the next round');
+  assert(y.of('dead').some((d) => d.player === xId), 'x out for this round');
+  const held = y.room.players.find((p) => p.id === xId);
+  assert(held && !held.connected && held.wins === 1, `x seat and wins held: ${JSON.stringify(held)}`);
+  assert(y.room.hostId !== host.id, 'host role moved at the grace');
+  assert(x.conn.state.status === 'reconnecting', `x client still trying (${x.conn.state.status})`);
+  const resumes = x.of('resume').length;
+  x.goOnline();
+  await until(() => x.of('resume').length > resumes, 'x back past the grace');
+  assert(x.id === xId && x.of('welcome').at(-1).resumed, 'x resumed the same seat');
+  assert(x.of('resume').at(-1).round?.alive.includes(xId) === false, 'x watches the rest of round 2');
+  await finishRound(y, 2);
+  // Round 3: x plays with its win intact; the absent host loses it at once.
+  await until(() => x.of('start').length >= 3, 'round 3');
+  assert(x.of('start').at(-1).players.includes(xId), 'x plays round 3');
+  assert(x.me.wins === 1, `x wins intact: ${x.me.wins}`);
+  await until(() => x.room?.phase === 'playing', 'round 3 playing');
+  await finishRound(y, 3);
+  // Round 4: the host was away two whole rounds: its seat is released.
+  await until(() => x.of('start').length >= 4, 'round 4');
+  assert(!x.of('start').at(-1).players.includes(host.id), 'released host does not play');
+  assert(!x.room.players.some((p) => p.id === host.id), 'host seat released');
+  assert(logs.some((l) => l.includes(`${host.id} seat released`)), 'released in the log');
   for (const b of bots) b.conn.leave();
 });
 

@@ -43,6 +43,10 @@ export interface Session {
   welcome(room: RoomView, opts: { spectator: boolean; resumed: boolean }): void;
   /** Report an error to this player. */
   error(code: ErrorCode, detail?: string): void;
+  /** The last resume came from a reloaded page (join.fresh or join.reload): its game state is only the snapshot. */
+  readonly reloaded?: boolean;
+  /** Reliable messages sent but not acked yet: a resume replays exactly these on the stream. */
+  unacked?(): ServerMsg[];
 }
 
 /** What the server lane implements (server/rooms/). Every call is wrapped in try/catch by the hub. */
@@ -75,6 +79,7 @@ class SessionImpl implements Session {
   roomCode: string | null = null;
   transport: Transport | null = null;
   welcomed = false;
+  reloaded = false;
   /** Replaced when a client comes back with no memory of the stream (page reload): `join.fresh`. */
   channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
   readonly id: string;
@@ -89,6 +94,10 @@ class SessionImpl implements Session {
 
   get connected() {
     return this.transport?.isOpen ?? false;
+  }
+
+  unacked(): ServerMsg[] {
+    return this.channel.state().outbox.map((o) => o.msg);
   }
 
   send(msg: ServerMsg) {
@@ -233,6 +242,7 @@ export class Hub {
       }
       s.channel.detach();
       // A reloaded page has an empty channel: restart both directions (the resume snapshot carries the state).
+      s.reloaded = !!(msg.fresh || msg.reload);
       if (msg.fresh) s.channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
       s.transport = t;
       link.session = s;

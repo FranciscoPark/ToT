@@ -90,7 +90,10 @@ export type ClientMsg =
   | { t: 'create'; name: string; v: number }
   /** Join by code. With `token` (from an earlier welcome) the server resumes that player instead. */
   /** `ack`: with a token, the highest reliable sequence number this client received (reliable.ts). */
-  | { t: 'join'; code: RoomCode; name: string; v: number; token?: string; ack?: number; spectate?: boolean; fresh?: boolean }
+  /** `fresh`: a reloaded page with no stream memory (the server restarts the stream). `reload`: a reloaded page that
+   * restored its stream from sessionStorage. Either way the server re-sends what a reload loses (garbage after the
+   * last board's `gid`, the last round/match result). */
+  | { t: 'join'; code: RoomCode; name: string; v: number; token?: string; ack?: number; spectate?: boolean; fresh?: boolean; reload?: boolean }
   | { t: 'leave' }
   | { t: 'ready'; ready: boolean }
   /** Host only: partial settings. */
@@ -103,7 +106,9 @@ export type ClientMsg =
   | { t: 'target'; mode: TargetMode; player?: PlayerId | null }
   /** After every lock: the visible board (snapshot.ts), queued garbage, and enough to rebuild the game after a
    * page reload (restoreGame): pieces locked so far and the held piece. Unreliable, latest wins. */
-  | { t: 'board'; cells: string; pending: number; pieces: number; hold: PieceKind | null }
+  /** `gid`: the highest garbage id this client had taken in when it sent the board (so a reloaded page can be sent
+   * the garbage after it again). */
+  | { t: 'board'; cells: string; pending: number; pieces: number; hold: PieceKind | null; gid?: number }
   /** Garbage left after cancelling; the server picks the target. `seq` counts the sender's attacks this round. */
   | { t: 'attack'; lines: number; seq: number }
   /** Topped out; `at` = ms since round start. */
@@ -179,7 +184,7 @@ export interface RoundSnapshot {
   settings: RoomSettings;
   alive: PlayerId[];
   /** The server's last copy of every board, including your own (for a page reload). */
-  boards: Record<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null }>;
+  boards: Record<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null; gid?: number }>;
   targets: Record<PlayerId, PlayerId | null>;
   /** Places of players already out, by id. */
   places: Record<PlayerId, number>;

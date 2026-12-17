@@ -9,6 +9,8 @@ import {
   type PieceKind,
   type PlayerId,
   type PlayerView,
+  LOBBY_SEAT_HOLD_MS,
+  MAX_ABSENT_ROUNDS,
   RECONNECT_GRACE_MS,
   type RoomPhase,
   type RoomSettings,
@@ -18,6 +20,7 @@ import {
   ROUND_RESULT_MS,
   scaleWithCarry,
   type ServerMsg,
+  type ServerMsgOf,
   type TargetMode,
 } from '../../shared/index.ts';
 import type { RoomService, Session } from '../hub.ts';
@@ -67,6 +70,10 @@ interface Member {
   /** Plays in the current match. */
   inMatch: boolean;
   connected: boolean;
+  /** Disconnected past the grace: the seat, name and wins are held, the player sits out rounds until back. */
+  absent: boolean;
+  /** Rounds in a row that ended with this player absent (released at MAX_ABSENT_ROUNDS). */
+  absentRounds: number;
   rematch: boolean;
   sendCarry: number;
   recvCarry: number;
@@ -83,7 +90,9 @@ interface Round {
   places: Map<PlayerId, number>;
   /** ms since round start when each player went out. */
   outAt: Map<PlayerId, number>;
-  boards: Map<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null }>;
+  boards: Map<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null; gid?: number }>;
+  /** Every garbage message sent this round, by target (a reloaded page gets the ones after its last board again). */
+  garbageLog: Map<PlayerId, ServerMsgOf<'garbage'>[]>;
   targets: Record<PlayerId, PlayerId | null>;
   /** Pre-rolled random target per player, so the arrows show who the next attack hits. */
   rolled: Map<PlayerId, PlayerId>;
@@ -111,6 +120,8 @@ export class Room {
   readonly members = new Map<PlayerId, Member>();
   readonly stats: RoomStats = { attacks: 0, attackLines: 0, garbageMsgs: 0, garbageLines: 0, rounds: 0, matches: 0 };
   private round: Round | null = null;
+  private lastResult: ServerMsgOf<'roundEnd'> | null = null;
+  private lastMatch: ServerMsgOf<'matchEnd'> | null = null;
   private roundNo = 0;
   private phaseEndsAt: number | null = null;
   private nextOrder = 0;
@@ -118,6 +129,8 @@ export class Room {
   private settleTimer: unknown = null;
   private emptyTimer: unknown = null;
   private readonly graceTimers = new Map<PlayerId, unknown>();
+  /** Lobby release timers for held seats. */
+  private readonly holdTimers = new Map<PlayerId, unknown>();
   private disposed = false;
   private readonly env: RoomEnv;
 
@@ -206,6 +219,8 @@ export class Room {
       waiting: seat !== null && inGame,
       inMatch: false,
       connected: true,
+      absent: false,
+      absentRounds: 0,
       rematch: false,
       sendCarry: 0,
       recvCarry: 0,
@@ -219,11 +234,12 @@ export class Room {
     return seat === null;
   }
 
-  /** The member is gone for good (leave message, or disconnected past the grace). */
+  /** The member is gone for good (leave message, or a held seat released). */
   removeMember(id: PlayerId): void {
     const m = this.members.get(id);
     if (!m) return;
     this.clearGrace(id);
+    this.clearHold(id);
     this.members.delete(id);
     if (this.round && !this.round.ended && this.round.alive.has(id)) this.eliminate(id, this.elapsed());
     this.env.forget(m.s);
@@ -264,22 +280,72 @@ export class Room {
     }
     m.s = s;
     m.connected = true;
+    m.absent = false;
+    m.absentRounds = 0;
     this.clearGrace(s.id);
+    this.clearHold(s.id);
     this.cancelEmpty();
     s.welcome(this.view(), { spectator: m.seat === null, resumed: true });
     s.send({ t: 'resume', round: this.snapshot() });
+    if (s.reloaded) this.redeliver(s);
     this.broadcastRoom();
   }
 
   /**
-   * Disconnected past the grace: out of the round and out of the room. The client forgets its token at the same
-   * moment (client/net/connection.ts) and offers to join again, as a new player who waits for the next round.
+   * A reloaded page only has the resume snapshot: its own board as of its last `board` message (with `gid`, the last
+   * garbage it had taken in). Send it the garbage after that again, except what the stream replays anyway (still
+   * unacked), so every garbage message reaches the game exactly once. Also the result it may have missed.
+   */
+  private redeliver(s: Session) {
+    const r = this.round;
+    if (r && !r.ended && r.players.includes(s.id)) {
+      const gid = r.boards.get(s.id)?.gid ?? 0;
+      const replayed = new Set((s.unacked?.() ?? []).flatMap((m) => (m.t === 'garbage' ? [m.id] : [])));
+      for (const g of r.garbageLog.get(s.id) ?? []) if (g.id > gid && !replayed.has(g.id)) s.send(g);
+    }
+    if (this.phase === 'roundEnd' && this.lastResult) s.send(this.lastResult);
+    if (this.phase === 'matchEnd' && this.lastMatch) s.send(this.lastMatch);
+  }
+
+  /**
+   * Disconnected past the grace (decision #24): out of the current round, but the seat, nickname and wins are held
+   * for the rest of the match (in the lobby for LOBBY_SEAT_HOLD_MS). The host role moves on now. Coming back with
+   * the token resumes the same seat: watching the current round, playing from the next one.
    */
   private lapse(id: PlayerId) {
     const m = this.members.get(id);
     if (!m || m.connected) return;
     this.env.log(`room ${this.code}: ${id} lapsed`);
-    this.removeMember(id);
+    m.absent = true;
+    m.ready = false;
+    if (this.round && !this.round.ended && this.round.alive.has(id)) this.eliminate(id, this.elapsed());
+    if (this.hostId === id) this.migrateHost();
+    if (this.phase === 'lobby') this.hold(id);
+    this.checkRematch();
+    this.broadcastRoom();
+  }
+
+  /** In the lobby a held seat is released after LOBBY_SEAT_HOLD_MS. */
+  private hold(id: PlayerId) {
+    if (this.holdTimers.has(id)) return;
+    this.holdTimers.set(
+      id,
+      this.env.clock.setTimeout(() => {
+        this.holdTimers.delete(id);
+        const m = this.members.get(id);
+        if (m && !m.connected) {
+          this.env.log(`room ${this.code}: ${id} seat released`);
+          this.removeMember(id);
+        }
+      }, LOBBY_SEAT_HOLD_MS),
+    );
+  }
+
+  private clearHold(id: PlayerId) {
+    const h = this.holdTimers.get(id);
+    if (h === undefined) return;
+    this.env.clock.clearTimeout(h);
+    this.holdTimers.delete(id);
   }
 
   private freeSeat(): number | null {
@@ -329,6 +395,8 @@ export class Room {
     c.clearTimeout(this.emptyTimer);
     for (const h of this.graceTimers.values()) c.clearTimeout(h);
     this.graceTimers.clear();
+    for (const h of this.holdTimers.values()) c.clearTimeout(h);
+    this.holdTimers.clear();
     this.phaseTimer = this.settleTimer = this.emptyTimer = null;
     this.round = null;
   }
@@ -389,7 +457,7 @@ export class Room {
           m.boardCount = 0;
         }
         if (++m.boardCount > MAX_BOARDS_PER_SEC) return;
-        r.boards.set(s.id, { cells: msg.cells, pending: msg.pending, pieces: msg.pieces, hold: msg.hold });
+        r.boards.set(s.id, { cells: msg.cells, pending: msg.pending, pieces: msg.pieces, hold: msg.hold, ...(msg.gid !== undefined && { gid: msg.gid }) });
         const out: ServerMsg = { t: 'board', from: s.id, cells: msg.cells, pending: msg.pending };
         for (const x of this.members.values()) if (x.s.id !== s.id) x.s.send(out);
         return;
@@ -454,6 +522,14 @@ export class Room {
   }
 
   private countdown() {
+    // Held seats whose player stayed away MAX_ABSENT_ROUNDS whole rounds in a row are released.
+    for (const m of [...this.members.values()]) {
+      if (m.absent && !m.connected && m.absentRounds >= MAX_ABSENT_ROUNDS && this.members.has(m.s.id)) {
+        this.env.log(`room ${this.code}: ${m.s.id} seat released after ${m.absentRounds} absent rounds`);
+        this.removeMember(m.s.id);
+        if (this.disposed || this.phase === 'lobby') return;
+      }
+    }
     // Mid-match joiners take their seat now.
     for (const m of this.members.values()) {
       if (m.waiting && m.seat !== null) {
@@ -485,10 +561,16 @@ export class Room {
       lastAttacker: new Map(),
       sent: new Map(ids.map((id) => [id, 0])),
       garbageId: 0,
+      garbageLog: new Map(),
       ended: false,
     };
     this.setPhase('countdown', this.round.startAt, () => {
       this.setPhase('playing', null);
+      // The round never waits on a held seat whose player is away: out at once (they lose the round).
+      for (const id of ids) {
+        const m = this.members.get(id);
+        if (m && m.absent && !m.connected) this.eliminate(id, 0);
+      }
       this.broadcastRoom();
     });
     this.broadcast({ t: 'start', round: this.roundNo, seed: this.round.seed, startAt: this.round.startAt, players: ids, settings: this.settings });
@@ -537,6 +619,10 @@ export class Room {
       const w = this.members.get(winner);
       if (w) w.wins++;
     }
+    for (const id of r.players) {
+      const m = this.members.get(id);
+      if (m && m.absent && !m.connected) m.absentRounds++;
+    }
     const standings: RoundStanding[] = r.players
       .filter((id) => r.places.has(id))
       .map((id) => ({ player: id, place: r.places.get(id)!, sent: r.sent.get(id) ?? 0, survivedMs: r.outAt.get(id) ?? length }))
@@ -544,7 +630,8 @@ export class Room {
     const wins = this.winsRecord();
     const champion = [...this.members.values()].find((m) => m.inMatch && m.wins >= this.settings.winsToMatch);
     const nextAt = now + ROUND_RESULT_MS;
-    this.broadcast({ t: 'roundEnd', round: r.n, winner, standings, wins, matchOver: !!champion, nextAt: champion ? null : nextAt });
+    this.lastResult = { t: 'roundEnd', round: r.n, winner, standings, wins, matchOver: !!champion, nextAt: champion ? null : nextAt };
+    this.broadcast(this.lastResult);
     this.setPhase('roundEnd', nextAt, () => (champion && this.members.has(champion.s.id) ? this.matchEnd(champion) : this.countdown()));
     this.broadcastRoom();
   }
@@ -555,7 +642,8 @@ export class Room {
       m.ready = false;
       m.rematch = false;
     }
-    this.broadcast({ t: 'matchEnd', winner: champion.s.id, wins: this.winsRecord() });
+    this.lastMatch = { t: 'matchEnd', winner: champion.s.id, wins: this.winsRecord() };
+    this.broadcast(this.lastMatch);
     this.setPhase('matchEnd', this.env.clock.now() + MATCH_END_MS, () => {
       this.toLobby();
       this.broadcastRoom();
@@ -579,6 +667,8 @@ export class Room {
       m.inMatch = false;
       if (!m.rematch) m.ready = false;
       m.rematch = false;
+      // Held through the match; in the lobby only for LOBBY_SEAT_HOLD_MS more.
+      if (m.absent && !m.connected) this.hold(m.s.id);
     }
   }
 
@@ -628,7 +718,11 @@ export class Room {
     if (b.lines > 0) {
       this.stats.garbageMsgs++;
       this.stats.garbageLines += b.lines;
-      target.s.send({ t: 'garbage', id: ++r.garbageId, lines: b.lines, hole: Math.floor(this.env.random() * COLS), from });
+      const g: ServerMsgOf<'garbage'> = { t: 'garbage', id: ++r.garbageId, lines: b.lines, hole: Math.floor(this.env.random() * COLS), from };
+      let log = r.garbageLog.get(to);
+      if (!log) r.garbageLog.set(to, (log = []));
+      log.push(g);
+      target.s.send(g);
     }
     this.updateTargets();
   }

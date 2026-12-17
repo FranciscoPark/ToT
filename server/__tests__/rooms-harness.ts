@@ -111,6 +111,8 @@ export interface Wiretap {
   deads: Map<string, number>;
   /** Garbage lines the server sent to each session. */
   garbageTo: Map<string, number>;
+  /** Garbage lines sent again to reloaded pages (not new garbage). */
+  redelivered: number;
   handled: number;
   threw: number;
 }
@@ -120,11 +122,22 @@ export function server(opts: { seed?: number; clock?: FakeClock } = {}) {
   const logs: string[] = [];
   let hub!: Hub;
   const registry: RoomRegistry = createRoomService(() => hub, (l) => logs.push(l), { clock, random: seeded(opts.seed ?? 7) });
-  const tap: Wiretap = { attacks: new Map(), deads: new Map(), garbageTo: new Map(), handled: 0, threw: 0 };
+  const tap: Wiretap = { attacks: new Map(), deads: new Map(), garbageTo: new Map(), redelivered: 0, handled: 0, threw: 0 };
   const watch = (s: Session) => {
     const send = s.send.bind(s);
+    // Garbage counts once per (round, id): a reloaded page is sent some again on purpose (redelivery).
+    let round = 0;
+    const seen = new Set<string>();
     s.send = (m) => {
-      if (m.t === 'garbage') tap.garbageTo.set(s.id, (tap.garbageTo.get(s.id) ?? 0) + m.lines);
+      if (m.t === 'start') round = m.round;
+      if (m.t === 'garbage') {
+        const key = `${round}:${m.id}`;
+        if (seen.has(key)) tap.redelivered += m.lines;
+        else {
+          seen.add(key);
+          tap.garbageTo.set(s.id, (tap.garbageTo.get(s.id) ?? 0) + m.lines);
+        }
+      }
       send(m);
     };
   };

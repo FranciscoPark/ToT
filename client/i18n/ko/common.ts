@@ -6,6 +6,8 @@ export const common: Record<keyof typeof en, string> = {
   'conn.connecting': '연결 중…',
   'conn.reconnecting': '다시 연결 중… {seconds}초',
   'conn.lost': '연결이 끊겼습니다',
+  'conn.heldRound': '이번 라운드는 탈락 · 자리는 지켜 두었어요 · 다시 연결 중…',
+  'conn.heldSeat': '자리는 지켜 두었어요 · 다시 연결 중…',
   'error.roomNotFound': '그 코드의 방이 없습니다.',
   'error.nameTaken': '방에 같은 닉네임이 있습니다.',
   'error.nameInvalid': '닉네임을 1~12자로 입력하세요.',
