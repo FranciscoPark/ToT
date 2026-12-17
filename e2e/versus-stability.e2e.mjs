@@ -12,7 +12,7 @@ import {
   dsNum,
   joinRoom,
   readyAndStart,
-  searchAttack,
+  planFull,
   setup,
   setWins,
   sleep,
@@ -42,10 +42,10 @@ await test('socket dropped for 3 s inside the grace: keeps playing, sent garbage
   await blockSocket(b, true);
   await cutSocket(b);
   // While Def is offline Atk sends two attacks; the reliable channel must hold them for Def.
-  const first = searchAttack(botA.g, 1, { maxDepth: 8 });
+  const first = planFull(botA.g, 1);
   assert(first, 'plan');
   await botA.playPath(first.path);
-  const second = searchAttack(botA.g, 1, { maxDepth: 8 });
+  const second = planFull(botA.g, 1);
   await botA.playPath(second.path);
   await sleep(2500);
   await blockSocket(b, false);
@@ -58,27 +58,33 @@ await test('socket dropped for 3 s inside the grace: keeps playing, sent garbage
   // Def is alive and its keys still work.
   const pieces = await dsNum(b, 'pieces');
   await b.page.keyboard.press('Space');
-  await waitDs(b, 'pieces', (v) => Number(v) === pieces + 1, 3000);
+  await waitDs(b, 'pieces', (v, n) => Number(v) === n + 1, 3000, pieces);
   assert((await ds(b, 'dead')) === 'false', 'Def still alive');
   await screenshot(b.page, 'versus-stability-resumed');
 });
 
-await test('socket down for 13 s: out for the round, back in the next round', async () => {
-  const [a, b] = await startRoom(['Stay', 'Gone'], 2);
-  await blockSocket(b, true);
-  await cutSocket(b);
-  await waitResult(a, 25000); // the server drops Gone after 10 s: Stay wins the round
-  await blockSocket(b, false);
+await test('socket down for 13 s: out of the round and the room, rejoins as a new player and plays the next round', async () => {
+  // Server rule (decision_needed 7): past the 10 s grace the seat is given up; the client offers "rejoin".
+  const [a, b, gone] = await startRoom(['Stay', 'Other', 'Gone'], 2);
+  await blockSocket(gone, true);
+  await cutSocket(gone);
+  await sleep(11500);
+  await blockSocket(gone, false);
+  await gone.page.waitForSelector('[data-testid="lost-panel"]', { timeout: 15000 });
+  assert((await ds(a, 'dead')) === 'false' && (await ds(b, 'dead')) === 'false', 'the others kept playing');
+  await gone.page.click('[data-testid="rejoin"]');
+  await gone.page.waitForSelector('[data-testid="spectating"], [data-testid="playfield"], [data-testid="room"]', { timeout: 10000 });
+  await dieFast(b); // Stay wins the round; Gone watched it from a waiting seat
+  await waitResult(a, 20000);
   await a.page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.pieces === '0' && !document.querySelector('[data-testid="round-result"]'), null, { timeout: 20000 });
-  await waitPlaying(a);
-  await waitPlaying(b, 20000); // Gone gets a fresh board in round 2
-  assert((await ds(b, 'dead')) === 'false', 'Gone plays round 2');
+  await waitPlaying(gone, 20000);
+  assert((await ds(gone, 'dead')) === 'false' && (await ds(gone, 'pieces')) === '0', 'Gone plays round 2 on a fresh board');
 });
 
 await test('reload mid-round resumes the same board', async () => {
   const [a, b] = await startRoom(['Re', 'Load'], 2);
   const bot = await Bot.attach(a);
-  const plan = searchAttack(bot.g, 1, { maxDepth: 8 });
+  const plan = planFull(bot.g, 1);
   await bot.playPath(plan.path.slice(0, 3));
   const board = await ds(a, 'board');
   const pieces = await dsNum(a, 'pieces');
@@ -88,7 +94,7 @@ await test('reload mid-round resumes the same board', async () => {
   assert((await ds(a, 'board')) === board, 'same board after reload');
   assert((await dsNum(a, 'pieces')) === pieces, 'same piece count');
   await a.page.keyboard.press('Space');
-  await waitDs(a, 'pieces', (v) => Number(v) === pieces + 1, 3000);
+  await waitDs(a, 'pieces', (v, n) => Number(v) === n + 1, 3000, pieces);
   assert((await ds(b, 'dead')) === 'false', 'opponent unaffected');
 });
 

@@ -1,7 +1,7 @@
 // Attack and garbage between two players, with real key presses: a clear raises the other side's pending meter, the
 // garbage rises on that player's next lock that clears nothing, and a clearing lock cancels queued garbage instead.
 import { assert, done, screenshot, test } from './lib.mjs';
-import { Bot, createRoom, ds, dsNum, joinRoom, readyAndStart, expand, searchAttack, setup, waitDs, waitPlaying } from './versus-helpers.mjs';
+import { Bot, createRoom, ds, dsNum, joinRoom, readyAndStart, expand, planFull, setup, waitDs, waitPlaying } from './versus-helpers.mjs';
 
 const { app, problems, newPlayer } = await setup();
 const a = await newPlayer('Atk');
@@ -18,14 +18,14 @@ const botB = await Bot.attach(b);
 
 // Def prepares a board where its next piece clears lines with an attack of at least 1 (its gravity is 1 s/row, the
 // first piece needs ~20 s to land on its own, so nothing lands by accident). Atk then sends garbage.
-const plan = searchAttack(botB.g, 1, { maxDepth: 7 });
+const plan = planFull(botB.g, 1);
 assert(plan, 'Def: no plan with an attack of 1');
 const prep = plan.path.slice(0, -1);
 const finisher = plan.path[plan.path.length - 1];
 
 await test('clearing lines raises the other player\'s pending meter', async () => {
   await botB.playPath(prep);
-  const mine = searchAttack(botA.g, 2, { maxDepth: 8 });
+  const mine = planFull(botA.g, 2);
   assert(mine, 'Atk: no plan with an attack of 2');
   await botA.playPath(mine.path);
   const sent = await dsNum(a, 'sent');
@@ -46,7 +46,7 @@ await test('a clearing lock cancels queued garbage; nothing rises', async () => 
 
 await test('garbage rises on the next lock that clears nothing', async () => {
   if ((await dsNum(b, 'pending')) === 0) {
-    const more = searchAttack(botA.g, 1, { maxDepth: 8 });
+    const more = planFull(botA.g, 1);
     assert(more, 'Atk: no further plan');
     await botA.playPath(more.path);
     await waitDs(b, 'pending', (v) => Number(v) > 0, 6000);

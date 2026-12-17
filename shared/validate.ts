@@ -53,7 +53,7 @@ function checkClient(m: Obj): boolean {
     case 'create':
       return isStr(m.name, 64) && typeof m.v === 'number';
     case 'join':
-      return isStr(m.code, 16) && isStr(m.name, 64) && typeof m.v === 'number' && (m.token === undefined || isStr(m.token, 64)) && (m.ack === undefined || isInt(m.ack, 0, 1e9)) && (m.spectate === undefined || typeof m.spectate === 'boolean');
+      return isStr(m.code, 16) && isStr(m.name, 64) && typeof m.v === 'number' && (m.token === undefined || isStr(m.token, 64)) && (m.ack === undefined || isInt(m.ack, 0, 1e9)) && (m.spectate === undefined || typeof m.spectate === 'boolean') && (m.fresh === undefined || typeof m.fresh === 'boolean');
     case 'leave':
     case 'start':
     case 'rematch':

@@ -1,7 +1,7 @@
 // Targeting: manual keys 1-5 pick opponents in seat order, retaliate follows the last attacker, and with two left
 // the target is automatic. Read from the HUD: [data-target] on my page, [data-targets-me] on the others'.
 import { assert, done, screenshot, test } from './lib.mjs';
-import { Bot, createRoom, dieFast, joinRoom, readyAndStart, searchAttack, setup, waitDs, waitPlaying } from './versus-helpers.mjs';
+import { Bot, createRoom, dieFast, joinRoom, planFull, readyAndStart, setup, waitDs, waitPlaying } from './versus-helpers.mjs';
 
 const { app, problems, newPlayer } = await setup();
 const names = ['Aa', 'Bb', 'Cc', 'Dd'];
@@ -42,7 +42,7 @@ await test('retaliate targets whoever attacked me last', async () => {
   await a.page.keyboard.press('Digit9'); // retaliate
   // Cc (manual -> Aa) sends Aa an attack with real key presses.
   const bot = await Bot.attach(c);
-  const plan = searchAttack(bot.g, 1, { maxDepth: 8 });
+  const plan = planFull(bot.g, 1);
   assert(plan, 'plan');
   await bot.playPath(plan.path);
   await waitDs(a, 'pending', (v) => Number(v) > 0, 6000);

@@ -92,8 +92,9 @@ export async function waitPlaying(p, timeout = 15000) {
 }
 
 export const waitFor = (p, fn, arg, timeout = 15000) => p.page.waitForFunction(fn, arg, { timeout });
-export const waitDs = (p, name, pred, timeout = 15000) =>
-  p.page.waitForFunction(([sel, n, src]) => new Function('v', `return (${src})(v)`)(document.querySelector(sel)?.dataset[n]), [PF, name, pred.toString()], { timeout });
+/** Wait until pred(dataset[name], arg) is true in the page. `pred` is serialised: it cannot use outer variables. */
+export const waitDs = (p, name, pred, timeout = 15000, arg = null) =>
+  p.page.waitForFunction(([sel, n, src, a]) => new Function('v', 'a', `return (${src})(v, a)`)(document.querySelector(sel)?.dataset[n], a), [PF, name, pred.toString(), arg], { timeout });
 
 /** Hard drop in place until this board tops out. */
 export async function dieFast(p, maxPresses = 60) {
@@ -127,7 +128,14 @@ function heuristic(g) {
   }
   let bump = 0;
   for (let x = 1; x < 10; x++) bump += Math.abs(heights[x] - heights[x - 1]);
-  return -holes * 6 - agg * 0.5 - bump * 0.4;
+  // Fuller rows are closer to clearing: reward the square of each row's fill, so near-complete rows stand out.
+  let fill = 0;
+  for (let y = 0; y < 8; y++) {
+    let n = 0;
+    for (let x = 0; x < 10; x++) if (g.matrix[y * 10 + x]) n++;
+    fill += n * n;
+  }
+  return -holes * 8 - agg * 0.3 - bump * 0.5 + fill * 0.12;
 }
 
 export function expand(g) {
@@ -155,12 +163,29 @@ export function searchAttack(g, want, { maxDepth = 9, beam = 40 } = {}) {
     for (const f of frontier) {
       for (const c of expand(f.state)) {
         const path = [...f.path, c.moves];
-        if (c.info.attack >= want) return { path, state: c.state, info: c.info };
+        if (c.info.attack >= want) return { path, state: c.state, info: c.info, reached: true };
         next.push({ state: c.state, path, score: heuristic(c.state) + c.info.lines * 2 });
       }
     }
     next.sort((a, b) => b.score - a.score);
     frontier = next.slice(0, beam);
+  }
+  // Not reached: hand back the best-looking line so far, flagged, for planFull to continue from.
+  return frontier.length ? { path: frontier[0].path, state: frontier[0].state, reached: false } : null;
+}
+
+/** Chain searches (a few pieces at a time) until a lock with attack >= want is planned. Returns { path, state } or null. */
+export function planFull(g, want, { rounds = 8, keep = 4, ...opts } = {}) {
+  let cur = g;
+  const path = [];
+  for (let i = 0; i < rounds; i++) {
+    const r = searchAttack(cur, want, { maxDepth: 9, ...opts });
+    if (!r) return null;
+    if (r.reached) return { path: [...path, ...r.path], state: r.state };
+    for (const moves of r.path.slice(0, keep)) {
+      cur = step(cur, moves.map((t) => ({ t })), cur.lastMs).state;
+      path.push(moves);
+    }
   }
   return null;
 }
@@ -194,7 +219,7 @@ export class Bot {
   async playUntil(done, want, maxPieces = 40) {
     for (let i = 0; i < maxPieces; i++) {
       if (await done()) return true;
-      const plan = searchAttack(this.g, want, { maxDepth: 6 });
+      const plan = planFull(this.g, want);
       if (!plan) throw new Error(`${this.p.name}: no plan reaches attack ${want}`);
       await this.playPath(plan.path);
     }

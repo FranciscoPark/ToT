@@ -313,6 +313,29 @@ describe('Hub', () => {
     expect(a.of('welcome').length).toBe(3);
   });
 
+  it('a reloaded page (fresh channel, join.fresh) gets its welcome and resume although the old stream had advanced', () => {
+    const { hub, clock, sessions } = setup();
+    const { c: a, w } = createRoom(hub, clock);
+    const s = sessions.get(w.you)!;
+    for (let i = 1; i <= 5; i++) s.send({ t: 'garbage', id: i, lines: 1, hole: 0, from: 'p2' });
+    clock.advance(20);
+    expect(a.of('garbage').length).toBe(5);
+    a.send({ t: 'ready', ready: true }); // the client stream has advanced too
+    clock.advance(20);
+    a.link.cut();
+    clock.advance(20);
+    // A new page: new channel, no memory.
+    const b = client(hub, clock);
+    b.hello({ t: 'join', code: w.room.code, name: 'Ann', v, token: w.token, ack: 0, fresh: true });
+    clock.advance(50);
+    expect(b.of('welcome')[0]).toMatchObject({ you: w.you, resumed: true });
+    expect(b.of('resume').length).toBe(1);
+    // And its first reliable message is not dropped as a duplicate of the old stream.
+    b.send({ t: 'ready', ready: false });
+    clock.advance(20);
+    expect(b.ch.unacked).toBe(0);
+  });
+
   it('join with an unknown token -> error badToken; a forgotten session token stops working', () => {
     const { hub, clock, sessions } = setup();
     const c = client(hub, clock);
