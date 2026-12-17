@@ -14,7 +14,8 @@ import { wsClientTransport } from './wsClient.ts';
 const HELP = `ToT simulator
 
   npm run sim -- run   [--seeds 50] [--from 1] [--shard 1/4] [--jobs 4] [--players 2-6] [--skills low,mid,high]
-                       [--faults none|lag|lossy|flaky|brutal] [--wins 3] [--server real|mock] [--out file.json] [--json]
+                       [--lineup high+s,low+r@manual] [--targeting random|retaliate|manual|mixed]
+                       [--faults none|lag|lossy|flaky|brutal|longcut] [--wins 3] [--server real|mock] [--out file.json] [--json]
       Balance report over many seeded matches, in process on a virtual clock. --jobs n runs n shards in parallel
       processes and merges them; --shard i/n runs one shard (write it with --out, merge with "merge").
       Exits 1 if any invariant is violated.
@@ -22,6 +23,9 @@ const HELP = `ToT simulator
       Merge shard files into one summary.
   npm run sim -- play  --url ws://host:port/ws [--players 3] [--skills mid] [--faults lag] [--wins 1] [--seed 1]
       One match against a running server over real WebSockets, in real time, with the same invariant checks.
+  npm run sim -- soak  --url ws://host:port/ws [--rooms 3] [--minutes 10] [--players 6] [--faults flaky] [--wins 1]
+      Soak: several rooms of bots play back to back over real WebSockets for the given wall-clock minutes; every match is
+      checked. Exits 1 on any violation or match that does not end.
   npm run bots -- --room ABCD --count 5 --skill mid [--host localhost:5173] [--faults lag] [--create]
       Fill seats of a room with bots (so one human can test a 6-player room). They ready up, play, and rematch
       until you press Ctrl+C. --create makes the room and prints its code instead of joining one.
@@ -71,6 +75,8 @@ export async function main(argv: string[]): Promise<number> {
         return cmdMerge(flags, rest);
       case 'play':
         return await cmdPlay(flags);
+      case 'soak':
+        return await cmdSoak(flags);
       case 'bots':
         return await cmdBots(flags);
       default:
@@ -100,6 +106,8 @@ async function cmdRun(flags: Map<string, string>): Promise<number> {
     seeds,
     players: playersOf(flags),
     skills: flags.get('skills')?.split(','),
+    lineup: flags.get('lineup'),
+    targeting: flags.get('targeting') as 'random' | 'retaliate' | 'manual' | 'mixed' | undefined,
     faults: faultsOf(flags.get('faults')),
     winsToMatch: num(flags, 'wins', 3),
     server: (flags.get('server') as 'real' | 'mock' | undefined) ?? undefined,
@@ -181,6 +189,35 @@ async function cmdPlay(flags: Map<string, string>): Promise<number> {
   return r.violations.length === 0 && r.ended ? 0 : 1;
 }
 
+async function cmdSoak(flags: Map<string, string>): Promise<number> {
+  const url = wsUrl(flags);
+  const rooms = num(flags, 'rooms', 3);
+  const minutes = num(flags, 'minutes', 10);
+  const players = playersOf(flags) ?? 6;
+  const plan = faultsOf(flags.get('faults'));
+  const wins = num(flags, 'wins', 1);
+  const t0 = Date.now();
+  const deadline = t0 + minutes * 60_000;
+  const results: MatchResult[] = [];
+  const stamp = () => `${((Date.now() - t0) / 60_000).toFixed(1)}m`;
+  console.error(`soak: ${rooms} rooms x ${players} bots on ${url} for ${minutes} min${plan ? ` (faults ${flags.get('faults')})` : ''}`);
+  await Promise.all(
+    Array.from({ length: rooms }, async (_, room) => {
+      for (let k = 0; Date.now() < deadline; k++) {
+        const seed = 1000 * (room + 1) + k;
+        const cfg = lineup(seed, { players, faults: plan, winsToMatch: wins, targeting: 'mixed' });
+        const r = await runMatch({ ...cfg, url, maxMatchMs: 10 * 60_000 });
+        results.push(r);
+        console.error(`${stamp()} room ${room + 1} seed ${seed}: ${r.ended ? 'ended' : 'NOT ENDED'}, ${r.rounds.length} round(s), ${(r.matchMs / 1000).toFixed(0)}s, cuts ${r.faults.disconnects}/${r.faults.resumes} resumed${r.violations.length ? `, VIOLATIONS: ${r.violations.join('; ')}` : ''}`);
+      }
+    }),
+  );
+  const s = summarize(results);
+  console.log(`soak done after ${stamp()}: ${s.matches} matches, ${s.roundsPlayed} rounds, ${s.faults.disconnects} cuts, ${s.faults.resumes} resumes, ${s.violations.length} violations, ${s.matches - s.finished} unfinished`);
+  for (const v of s.violations) console.log(`  seed ${v.seed}: ${v.text}`);
+  return s.violations.length === 0 && s.finished === s.matches ? 0 : 1;
+}
+
 async function cmdBots(flags: Map<string, string>): Promise<number> {
   const url = wsUrl(flags);
   const count = num(flags, 'count', 1);
@@ -200,6 +237,7 @@ async function cmdBots(flags: Map<string, string>): Promise<number> {
   const make = (i: number) => {
     const initial = /^[a-z]/.test(skill.name) ? skill.name[0].toUpperCase() : 'C';
     const name = `${initial}Bot${tag}${i + 1}`.slice(0, 12);
+    let settled = false;
     const b = new BotClient({
       name,
       skill,
@@ -208,11 +246,15 @@ async function cmdBots(flags: Map<string, string>): Promise<number> {
       rematch: true,
       connect: (u) => {
         const raw = wsClientTransport(u);
-        return plan.latencyMs || plan.dropRate ? withFaults(raw, plan, realClock, rnd) : raw;
+        settled = false;
+        return plan.latencyMs || plan.dropRate ? withFaults(raw, plan, realClock, rnd, () => settled) : raw;
       },
       url,
     });
-    b.conn.on('welcome', (m) => say(b, `in room ${m.room.code} as ${m.you}${m.resumed ? ' (resumed)' : ''}`));
+    b.conn.on('welcome', (m) => {
+      settled = true;
+      say(b, `in room ${m.room.code} as ${m.you}${m.resumed ? ' (resumed)' : ''}`);
+    });
     b.conn.on('start', (m) => say(b, `round ${m.round} starts`));
     b.conn.on('roundEnd', (m) => say(b, `round ${m.round} over, winner ${m.winner ?? 'none'}`));
     b.conn.on('matchEnd', (m) => say(b, `match over, winner ${m.winner}; asking for a rematch`));

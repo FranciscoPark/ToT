@@ -39,7 +39,7 @@ export function checkInvariants(x: CheckInput): string[] {
     // `replaced` is the normal end of a socket that a reconnect superseded; with reordered frames a stale lobby
     // view can make the host start twice (`wrongPhase`), which the server rightly refuses.
     const bad = b.errors.filter((e) => e !== 'replaced' && !(cfg.faults?.reorder && e === 'wrongPhase'));
-    if (bad.length) v.push(`${b.name}: server errors ${[...new Set(bad)].join(',')}`);
+    if (bad.length) v.push(`${b.name}: server errors ${[...new Set(bad)].join(',')} [${b.errorNotes.slice(0, 3).join('; ')}]`);
   }
   const live = bots.filter((b) => !lost(b));
 

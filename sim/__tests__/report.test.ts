@@ -54,3 +54,26 @@ describe('summarize', () => {
     expect(s.byHandicap.reduce((a, g) => a + g.seats, 0)).toBe(18);
   }, 60_000);
 });
+
+describe('--lineup', () => {
+  it('parses skill, handicap flags and target mode', () => {
+    const c = lineup(1, { lineup: 'high+s,1.0:0.1+r@manual,mid+s75+r75' });
+    expect(c.players.map((p) => p.skill.name)).toEqual(['high', '1.0:0.1', 'mid']);
+    expect(c.players[0].handicap).toEqual({ send: 0.5, receive: 1 });
+    expect(c.players[1]).toMatchObject({ handicap: { send: 1, receive: 0.5 }, target: 'manual' });
+    expect(c.players[2].handicap).toEqual({ send: 0.75, receive: 0.75 });
+  });
+
+  it('rejects unknown flags and targets', () => {
+    expect(() => lineup(1, { lineup: 'high+x' })).toThrow(/handicap flag/);
+    expect(() => lineup(1, { lineup: 'high@sideways' })).toThrow(/target/);
+  });
+
+  it('plays a fixed line-up against the real server and reports garbage and targeting', async () => {
+    const ms = await runShard({ from: 3, seeds: 2, lineup: 'mid@retaliate,mid@manual,low', winsToMatch: 1, server: 'real' });
+    const s = summarize(ms);
+    expect(s.violations).toEqual([]);
+    expect(s.byTarget.map((g) => g.key).sort()).toEqual(['manual', 'random', 'retaliate']);
+    expect(s.garbage.received).toBeGreaterThanOrEqual(s.garbage.cancelled);
+  }, 60_000);
+});

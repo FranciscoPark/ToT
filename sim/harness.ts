@@ -31,6 +31,8 @@ export interface PlayerSpec {
   name: string;
   skill: Skill;
   handicap?: Handicap;
+  /** How this player aims (default: the room's default, random). */
+  target?: 'random' | 'retaliate' | 'manual';
 }
 
 export interface MatchConfig {
@@ -63,6 +65,9 @@ export interface PlayerRecord {
   pps: number;
   halfSend: boolean;
   halfReceive: boolean;
+  /** The multipliers themselves (1, 0.5, or a what-if value such as 0.75). */
+  sendMult: number;
+  recvMult: number;
   seat: number;
   roundWins: number;
   matchWinner: boolean;
@@ -71,6 +76,11 @@ export interface PlayerRecord {
   survivedMs: number;
   garbageReceived: number;
   attackSent: number;
+  /** Attack before cancelling, lines cancelled against the own queue, lines that rose into the field. */
+  gross: number;
+  cancelled: number;
+  garbageIn: number;
+  target: string;
 }
 
 export interface MatchResult {
@@ -121,6 +131,7 @@ export async function runMatch(cfg: MatchConfig): Promise<MatchResult> {
         seed: cfg.seed * 1000 + i,
         clock,
         connect: env.connectFor(i),
+        target: p.target,
         host: i === 0 ? { expected: n, settings: cfg.settings, handicaps } : undefined,
       }),
   );
@@ -134,7 +145,7 @@ export async function runMatch(cfg: MatchConfig): Promise<MatchResult> {
   );
 
   bots[0].create();
-  const joined = await env.until(() => !!bots[0].room, 5000);
+  const joined = await env.until(() => !!bots[0].room, cfg.url ? 20_000 : 5000);
   if (!joined) return fail(cfg, bots, env, wall0, 'host never got a room');
   const code = bots[0].room!.code;
   for (let i = 1; i < n; i++) bots[i].join(code);
@@ -234,6 +245,8 @@ function collect(cfg: MatchConfig, bots: BotClient[], env: Env, x: { ended: bool
       pps: p.skill.pps,
       halfSend: h.send === 0.5,
       halfReceive: h.receive === 0.5,
+      sendMult: h.send,
+      recvMult: h.receive,
       seat: i,
       roundWins: finalWins[id] ?? 0,
       matchWinner: !!id && id === host.matchWinner,
@@ -241,6 +254,10 @@ function collect(cfg: MatchConfig, bots: BotClient[], env: Env, x: { ended: bool
       survivedMs: survived,
       garbageReceived: [...b.rounds.values()].reduce((a, r) => a + r.garbageReceived, 0),
       attackSent: [...b.rounds.values()].reduce((a, r) => a + r.attackSent, 0),
+      gross: [...b.rounds.values()].reduce((a, r) => a + r.gross, 0),
+      cancelled: [...b.rounds.values()].reduce((a, r) => a + r.cancelled, 0),
+      garbageIn: [...b.rounds.values()].reduce((a, r) => a + r.garbageIn, 0),
+      target: p.target ?? 'random',
     };
   });
 
@@ -342,7 +359,8 @@ async function makeService(cfg: MatchConfig, hub: () => Hub, clock: Clock): Prom
       const mod = await import('../server/rooms/index.ts');
       // The server lane's service takes (hub, log, clock?). Use it when it declares the clock parameter.
       const factory = mod.createRoomService as (...a: unknown[]) => RoomService;
-      if (factory.length >= 3 || cfg.server === 'real') return { service: factory(hub, () => {}, clock), kind: 'real' };
+      // Options form: the real service draws targets and garbage holes from `random`, so seed it and a run repeats exactly.
+      if (factory.length >= 3 || cfg.server === 'real') return { service: factory(hub, () => {}, { clock, random: makeRng(cfg.seed * 977 + 5) }), kind: 'real' };
     } catch {
       if (cfg.server === 'real') throw new Error('server/rooms not available');
     }
@@ -407,8 +425,12 @@ async function realEnv(cfg: MatchConfig, plan: FaultPlan): Promise<Env> {
   const url = cfg.url!;
   const blockedUntil = cfg.players.map(() => 0);
   const current: (Transport | null)[] = cfg.players.map(() => null);
+  const settled = cfg.players.map(() => false);
   return {
     server: 'remote',
+    onWelcome(i) {
+      settled[i] = true;
+    },
     clock,
     tap: null,
     until(cond, maxMs) {
@@ -432,7 +454,8 @@ async function realEnv(cfg: MatchConfig, plan: FaultPlan): Promise<Env> {
           raw.close();
           return raw;
         }
-        const t = plan.latencyMs || plan.jitterMs || plan.dropRate ? withFaults(raw, plan, clock, rnd) : raw;
+        settled[i] = false;
+        const t = plan.latencyMs || plan.jitterMs || plan.dropRate ? withFaults(raw, plan, clock, rnd, () => settled[i]) : raw;
         current[i] = t;
         return t;
       };

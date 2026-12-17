@@ -68,6 +68,15 @@ npm run bots -- --room ROOMCODE --count 5 --skill mid
 
 Bots join the room, ready up by themselves, play, and even press "play again". People just click **Ready** in the lobby and the host clicks **Start**. `--skill` is `low`, `mid`, `high` (or `pps:mistake-rate`, e.g. `2:0.05`) and `--count` is 1-5 (a room holds 6). If you run them on another computer or changed the port, add `--host 192.168.0.10:8080`. With `--create` the bots create the room first and print its code. `Ctrl+C` makes all bots leave. More commands (balance simulations and so on) are in [sim/README.md](sim/README.md).
 
+| Option | Meaning |
+| --- | --- |
+| `--room ABCD` | The room code to join (the 4 characters shown in the waiting room) |
+| `--count 5` | Number of bots. A room has 6 seats, so at most 5 next to you |
+| `--skill low\|mid\|high` | Strength. `low` places 0.8 pieces per second with 25% mistakes, `mid` 1.6 with 10%, `high` 2.8 with 3%. You can also give `2:0.05` (pieces per second : mistake rate) |
+| `--host 192.168.0.5:5173` | Server address (default `localhost:5173`); it can be another computer |
+| `--create` | Create the room yourself and print its code (for bot-only tests) |
+| `--faults lag` | Add latency, loss and disconnects on purpose (`lag lossy flaky brutal longcut`) |
+
 ### If the connection drops
 
 A dropped connection does not end the game. The screen shows a reconnecting notice and reconnects by itself. If you return within 10 seconds you continue in the same seat on the same board. Reloading the page returns you to the same room and seat. After 10 seconds you are out for that round and rejoin from the next round.
