@@ -1,0 +1,5 @@
+/* Design tokens: placeholder until the design pass (docs/DESIGN.md). */
+:root, [data-theme] {
+  --bg: #0e1116;
+  --fg: #e8ecf2;
+}

@@ -1,0 +1,207 @@
+import { useSyncExternalStore } from 'react';
+import {
+  decodeBoard,
+  type PieceKind,
+  type PlayerId,
+  type RoomSettings,
+  type RoomView,
+  type ServerMsg,
+  type ServerMsgOf,
+  type VisibleBoard,
+} from '../../shared/index.ts';
+import { type ConnState, Connection } from '../net/connection.ts';
+
+/*
+ * The client store: one plain object that every screen reads with useStore(selector). Server messages change it
+ * through reduce() (below, base-owned); the play lane writes only `local` through setLocal(). Garbage is an inbox,
+ * not an event, so a remount never loses an attack: the play lane takes it with drainGarbage().
+ */
+
+export interface RoundInfo {
+  round: number;
+  seed: number;
+  /** Server epoch ms of the start; local time = conn.toLocal(startAt). */
+  startAt: number;
+  players: PlayerId[];
+  settings: RoomSettings;
+  /** Resumed into a round already running (after a reconnect or reload). */
+  resumed: boolean;
+}
+
+export interface OpponentBoard {
+  cells: VisibleBoard;
+  pending: number;
+}
+
+/** What the play lane publishes about its own board, for the HUD (garbage meter, top bar). */
+export interface LocalPlay {
+  /** Queued garbage lines on my board. */
+  pending: number;
+  /** Ms since round start, updated every frame while playing. */
+  elapsedMs: number;
+  /** Sudden death stage now (shared/timing.ts). */
+  stage: number;
+  /** My board topped out. */
+  dead: boolean;
+}
+
+export interface ClientState {
+  conn: ConnState;
+  /** My player id and whether I only watch. */
+  me: { id: PlayerId; spectator: boolean } | null;
+  room: RoomView | null;
+  lanUrls: string[];
+  round: RoundInfo | null;
+  /** Latest board of every other player this round. */
+  boards: Record<PlayerId, OpponentBoard>;
+  /** The server's copy of my own board, for rebuilding the game after a page reload (engine restoreGame). */
+  ownBoard: { cells: string; pending: number; pieces: number; hold: PieceKind | null } | null;
+  /** Garbage for me not yet taken by the play lane. */
+  garbageInbox: ServerMsgOf<'garbage'>[];
+  /** Who targets whom (outline + arrows). */
+  targets: Record<PlayerId, PlayerId | null>;
+  /** Final places of players out this round. */
+  places: Record<PlayerId, number>;
+  roundEnd: ServerMsgOf<'roundEnd'> | null;
+  matchEnd: ServerMsgOf<'matchEnd'> | null;
+  lastError: { code: string; at: number } | null;
+  local: LocalPlay;
+}
+
+const EMPTY_LOCAL: LocalPlay = { pending: 0, elapsedMs: 0, stage: 0, dead: false };
+
+export function initialState(): ClientState {
+  return {
+    conn: { status: 'idle', rttMs: 0, deadline: null },
+    me: null,
+    room: null,
+    lanUrls: [],
+    round: null,
+    boards: {},
+    ownBoard: null,
+    garbageInbox: [],
+    targets: {},
+    places: {},
+    roundEnd: null,
+    matchEnd: null,
+    lastError: null,
+    local: EMPTY_LOCAL,
+  };
+}
+
+/** Apply one server message (pure). */
+export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): ClientState {
+  switch (msg.t) {
+    case 'welcome':
+      return { ...s, me: { id: msg.you, spectator: msg.spectator }, room: msg.room, lanUrls: msg.lanUrls, lastError: null };
+    case 'room': {
+      const next = { ...s, room: msg.room };
+      // Back in the lobby: the last round's state is over.
+      if (msg.room.phase === 'lobby' && s.room?.phase !== 'lobby') return { ...next, round: null, boards: {}, places: {}, garbageInbox: [], roundEnd: null, ownBoard: null };
+      return next;
+    }
+    case 'start':
+      return {
+        ...s,
+        round: { round: msg.round, seed: msg.seed, startAt: msg.startAt, players: msg.players, settings: msg.settings, resumed: false },
+        boards: {},
+        ownBoard: null,
+        garbageInbox: [],
+        places: {},
+        roundEnd: null,
+        matchEnd: null,
+        local: EMPTY_LOCAL,
+      };
+    case 'resume': {
+      if (!msg.round) return s;
+      const r = msg.round;
+      const boards: Record<PlayerId, OpponentBoard> = {};
+      for (const [id, b] of Object.entries(r.boards)) {
+        if (id === s.me?.id) continue;
+        const cells = decodeBoard(b.cells);
+        if (cells) boards[id] = { cells, pending: b.pending };
+      }
+      return {
+        ...s,
+        round: { round: r.round, seed: r.seed, startAt: r.startAt, players: r.players, settings: r.settings, resumed: true },
+        boards,
+        ownBoard: (s.me && r.boards[s.me.id]) || null,
+        targets: r.targets,
+        places: r.places,
+      };
+    }
+    case 'board': {
+      const cells = decodeBoard(msg.cells);
+      if (!cells) return s;
+      return { ...s, boards: { ...s.boards, [msg.from]: { cells, pending: msg.pending } } };
+    }
+    case 'garbage':
+      return { ...s, garbageInbox: [...s.garbageInbox, msg] };
+    case 'targets':
+      return { ...s, targets: msg.targets };
+    case 'dead':
+      return { ...s, places: { ...s.places, [msg.player]: msg.place } };
+    case 'roundEnd':
+      return { ...s, roundEnd: msg };
+    case 'matchEnd':
+      return { ...s, matchEnd: msg };
+    case 'error':
+      return { ...s, lastError: { code: msg.code, at: now } };
+    case 'pong':
+      return s;
+  }
+}
+
+export interface Store {
+  get(): ClientState;
+  subscribe(fn: () => void): () => void;
+  /** The play lane's own-board summary (merged). */
+  setLocal(patch: Partial<LocalPlay>): void;
+  /** Take all queued garbage (the play lane calls this every frame and feeds engine receiveGarbage). */
+  drainGarbage(): ServerMsgOf<'garbage'>[];
+  /** Clear the error banner. */
+  clearError(): void;
+  readonly conn: Connection;
+}
+
+export function createStore(conn: Connection): Store {
+  let state = initialState();
+  const subs = new Set<() => void>();
+  const set = (next: ClientState) => {
+    if (next === state) return;
+    state = next;
+    for (const fn of subs) fn();
+  };
+  conn.onAny((msg) => set(reduce(state, msg)));
+  conn.onState((c) => set({ ...state, conn: c }));
+  return {
+    conn,
+    get: () => state,
+    subscribe(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+    setLocal(patch) {
+      set({ ...state, local: { ...state.local, ...patch } });
+    },
+    drainGarbage() {
+      const out = state.garbageInbox;
+      if (out.length) set({ ...state, garbageInbox: [] });
+      return out;
+    },
+    clearError() {
+      set({ ...state, lastError: null });
+    },
+  };
+}
+
+/** The app's one store (and connection). Tests build their own with createStore(new Connection({...})). */
+export const store: Store = createStore(new Connection());
+
+/** Read a slice of the store; re-renders when that slice changes (compare with ===, so select stable values). */
+export function useStore<T>(select: (s: ClientState) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(store.get()), () => select(store.get()));
+}
+
+/** Send a message to the server (shorthand for store.conn.send). */
+export const send: Connection['send'] = (msg) => store.conn.send(msg);

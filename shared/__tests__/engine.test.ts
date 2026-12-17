@@ -384,7 +384,7 @@ describe('protocol validation', () => {
       { t: 'ready', ready: true },
       { t: 'settings', settings: { winsToMatch: 5, tspinBonus: true } },
       { t: 'target', mode: 'manual', player: 'p2' },
-      { t: 'board', cells, pending: 3 },
+      { t: 'board', cells, pending: 3, pieces: 10, hold: 'T' },
       { t: 'attack', lines: 4, seq: 0 },
       { t: 'dead', at: 1234 },
       { t: 'ping', n: 1 },

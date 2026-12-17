@@ -4,6 +4,8 @@
  * against it); add a field as optional first so older clients keep working during a session.
  */
 
+import type { PieceKind } from './pieces.ts';
+
 export const PROTOCOL_VERSION = 1;
 
 export type PlayerId = string;
@@ -87,7 +89,8 @@ export type ClientMsg =
   /** Create a room and become its host. */
   | { t: 'create'; name: string; v: number }
   /** Join by code. With `token` (from an earlier welcome) the server resumes that player instead. */
-  | { t: 'join'; code: RoomCode; name: string; v: number; token?: string; spectate?: boolean }
+  /** `ack`: with a token, the highest reliable sequence number this client received (reliable.ts). */
+  | { t: 'join'; code: RoomCode; name: string; v: number; token?: string; ack?: number; spectate?: boolean }
   | { t: 'leave' }
   | { t: 'ready'; ready: boolean }
   /** Host only: partial settings. */
@@ -98,8 +101,9 @@ export type ClientMsg =
   | { t: 'start' }
   /** Own targeting choice; `player` with mode 'manual' (keys 1-5 pick by opponent order). */
   | { t: 'target'; mode: TargetMode; player?: PlayerId | null }
-  /** After every lock: the visible board (snapshot.ts) and the queued garbage. */
-  | { t: 'board'; cells: string; pending: number }
+  /** After every lock: the visible board (snapshot.ts), queued garbage, and enough to rebuild the game after a
+   * page reload (restoreGame): pieces locked so far and the held piece. Unreliable, latest wins. */
+  | { t: 'board'; cells: string; pending: number; pieces: number; hold: PieceKind | null }
   /** Garbage left after cancelling; the server picks the target. `seq` counts the sender's attacks this round. */
   | { t: 'attack'; lines: number; seq: number }
   /** Topped out; `at` = ms since round start. */
@@ -125,7 +129,9 @@ export type ErrorCode =
   | 'wrongPhase'
   | 'badToken'
   | 'roomFull'
-  | 'rateLimited';
+  | 'rateLimited'
+  /** Another socket resumed this session; this one is closed. */
+  | 'replaced';
 
 export type ServerMsg =
   /** Answer to create/join: who you are. Keep `token` (sessionStorage) to resume within RECONNECT_GRACE_MS. */
@@ -139,14 +145,20 @@ export type ServerMsg =
       /** Base URLs friends on the same network can open (http://192.168.x.y:port); invite links use the first one
        * when this page was opened on localhost. Empty when the host has no LAN address. */
       lanUrls: string[];
+      /** True when this answered a join with a valid token (same seat, same id). */
+      resumed: boolean;
+      /** Highest reliable sequence number the server received from this session (prunes the client's outbox). */
+      ack: number;
     }
   /** Full room state after any change. */
   | { t: 'room'; room: RoomView }
   | { t: 'error'; code: ErrorCode; detail?: string }
   /** A round begins: everyone builds the same pieces from `seed` and starts at `startAt` (server epoch ms). */
   | { t: 'start'; round: number; seed: number; startAt: number; players: PlayerId[]; settings: RoomSettings }
-  /** Someone's board after a lock (never echoed to its sender). */
+  /** Someone's board after a lock (never echoed to its sender). Unreliable, latest wins. */
   | { t: 'board'; from: PlayerId; cells: string; pending: number }
+  /** After a resume (join with a token): the round in progress, so the client can rejoin it. Sent after welcome. */
+  | { t: 'resume'; round: RoundSnapshot | null }
   /** Garbage for you: queue it (engine receiveGarbage). `id` is unique in the round. */
   | { t: 'garbage'; id: number; lines: number; hole: number; from: PlayerId }
   /** Who targets whom right now (arrows and outlines); sent when it changes. */
@@ -156,6 +168,22 @@ export type ServerMsg =
   | { t: 'roundEnd'; round: number; winner: PlayerId | null; standings: RoundStanding[]; wins: Record<PlayerId, number>; matchOver: boolean; nextAt: number | null }
   | { t: 'matchEnd'; winner: PlayerId; wins: Record<PlayerId, number> }
   | { t: 'pong'; n: number; serverNow: number };
+
+/** Everything a client needs to rejoin a round in progress (resume message). */
+export interface RoundSnapshot {
+  round: number;
+  seed: number;
+  /** Server epoch ms of the round start. */
+  startAt: number;
+  players: PlayerId[];
+  settings: RoomSettings;
+  alive: PlayerId[];
+  /** The server's last copy of every board, including your own (for a page reload). */
+  boards: Record<PlayerId, { cells: string; pending: number; pieces: number; hold: PieceKind | null }>;
+  targets: Record<PlayerId, PlayerId | null>;
+  /** Places of players already out, by id. */
+  places: Record<PlayerId, number>;
+}
 
 export type ClientMsgType = ClientMsg['t'];
 export type ServerMsgType = ServerMsg['t'];
@@ -170,3 +198,17 @@ export const DEFAULT_SETTINGS: RoomSettings = {
 
 /** WebSocket path on the server. */
 export const WS_PATH = '/ws';
+
+/*
+ * Delivery classes (docs/PLAN.md §6). Reliable messages are numbered, acked, resent until acked (also across a
+ * reconnect) and delivered exactly once, in order. Latest-wins messages are never queued or resent: if the link is
+ * down they are dropped, and the next one replaces them.
+ */
+const LATEST_WINS = new Set<string>(['board', 'ping', 'pong', 'room', 'targets']);
+/** Handshake messages travel outside the stream (before a session exists, or to re-bind one). */
+const HANDSHAKE = new Set<string>(['create', 'join', 'welcome']);
+
+/** True when a message of this type goes over the reliable stream. */
+export function isReliable(t: ClientMsgType | ServerMsgType | string): boolean {
+  return !LATEST_WINS.has(t) && !HANDSHAKE.has(t);
+}

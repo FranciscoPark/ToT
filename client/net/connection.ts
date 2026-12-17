@@ -1,0 +1,369 @@
+import {
+  type ClientMsg,
+  type ClientMsgOf,
+  ClockSync,
+  type Clock,
+  HEARTBEAT_MS,
+  HEARTBEAT_TIMEOUT_MS,
+  isReliable,
+  PROTOCOL_VERSION,
+  realClock,
+  RECONNECT_BACKOFF_MS,
+  RECONNECT_GRACE_MS,
+  ReliableChannel,
+  RESEND_MS,
+  type ServerMsg,
+  type ServerMsgOf,
+  type ServerMsgType,
+  type Transport,
+  WS_PATH,
+} from '../../shared/index.ts';
+
+/*
+ * The one connection to the game server. Owns the socket, the reliable channel (shared/reliable.ts), the heartbeat
+ * and clock sync, and reconnects by itself: a dropped link resumes the same seat with the session token, and every
+ * reliable message in both directions arrives exactly once. Screens never touch a socket; they call send() and
+ * read the store (client/store), or subscribe to one message type with on().
+ */
+
+export type ConnStatus =
+  /** No room yet. */
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  /** Link lost, trying again; `deadline` is when the server gives the seat up (RECONNECT_GRACE_MS). */
+  | 'reconnecting'
+  /** Gave up (grace over, or the server no longer knows the session). */
+  | 'lost';
+
+export interface ConnState {
+  status: ConnStatus;
+  /** Last ping round trip in ms (0 before the first pong). */
+  rttMs: number;
+  /** Local ms timestamp when the seat is given up while reconnecting, else null. */
+  deadline: number | null;
+}
+
+/** What to say when the socket (re)opens. */
+type Intent = { t: 'create'; name: string } | { t: 'join'; code: string; name: string; spectate?: boolean };
+
+export interface ConnectionOptions {
+  /** ws:// URL; default: this page's host + WS_PATH. */
+  url?: string;
+  /** Socket factory (tests pass createMemoryLink().a). */
+  connect?: (url: string) => Transport;
+  clock?: Clock;
+  /** Where the resume token lives (default sessionStorage: one seat per tab, survives a reload). */
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+}
+
+const TOKEN_KEY = 'tot.session';
+
+type Handler<T extends ServerMsgType> = (msg: ServerMsgOf<T>) => void;
+
+export class Connection {
+  state: ConnState = { status: 'idle', rttMs: 0, deadline: null };
+  readonly clockSync = new ClockSync();
+  private channel = new ReliableChannel<ClientMsg, ServerMsg>({ isReliable: (m) => isReliable(m.t) });
+  private transport: Transport | null = null;
+  private intent: Intent | null = null;
+  private session: { code: string; token: string; name: string } | null = null;
+  private handlers = new Map<string, Set<(m: ServerMsg) => void>>();
+  private stateCbs = new Set<(s: ConnState) => void>();
+  private timer: unknown = null;
+  private retryTimer: unknown = null;
+  private attempt = 0;
+  private lastHeard = 0;
+  private pingN = 0;
+  private pings = new Map<number, number>();
+  private readonly clock: Clock;
+  private readonly url: string;
+  private readonly connectFn: (url: string) => Transport;
+  private readonly storage: ConnectionOptions['storage'];
+
+  constructor(opts: ConnectionOptions = {}) {
+    this.clock = opts.clock ?? realClock;
+    this.url = opts.url ?? defaultUrl();
+    this.connectFn = opts.connect ?? browserSocket;
+    this.storage = opts.storage === undefined ? safeSessionStorage() : opts.storage;
+    try {
+      const saved = this.storage?.getItem(TOKEN_KEY);
+      if (saved) this.session = JSON.parse(saved);
+    } catch {
+      this.session = null;
+    }
+  }
+
+  /** A saved session from before a reload, if any (the app offers to resume it). */
+  get savedSession(): { code: string; name: string } | null {
+    return this.session && { code: this.session.code, name: this.session.name };
+  }
+
+  /** Server clock now, estimated (ms epoch). */
+  serverNow(): number {
+    return this.clock.now() + this.clockSync.offset;
+  }
+
+  /** Local clock time of a server timestamp (e.g. the round's startAt). */
+  toLocal(serverMs: number): number {
+    return this.clockSync.toLocal(serverMs);
+  }
+
+  create(name: string): void {
+    this.forgetSession();
+    this.intent = { t: 'create', name };
+    this.open();
+  }
+
+  join(code: string, name: string, spectate?: boolean): void {
+    if (this.session && this.session.code !== code) this.forgetSession();
+    this.intent = { t: 'join', code, name, spectate };
+    this.open();
+  }
+
+  /** Re-enter the saved session after a page reload. */
+  resume(): boolean {
+    if (!this.session) return false;
+    this.intent = { t: 'join', code: this.session.code, name: this.session.name };
+    this.open();
+    return true;
+  }
+
+  /** Send a message. Reliable types queue while the link is down and go out on resume; latest-wins types drop. */
+  send(msg: Exclude<ClientMsg, { t: 'create' | 'join' }>): void {
+    this.channel.send(msg, this.clock.now());
+  }
+
+  /** Leave the room for good. */
+  leave(): void {
+    if (this.transport?.isOpen) this.send({ t: 'leave' });
+    this.forgetSession();
+    this.intent = null;
+    this.stopTimers();
+    const t = this.transport;
+    this.transport = null;
+    // Let the leave frame go out before closing.
+    this.clock.setTimeout(() => t?.close(), 50);
+    this.setState({ status: 'idle', rttMs: this.state.rttMs, deadline: null });
+  }
+
+  on<T extends ServerMsgType>(type: T, fn: Handler<T>): () => void {
+    let set = this.handlers.get(type);
+    if (!set) this.handlers.set(type, (set = new Set()));
+    set.add(fn as (m: ServerMsg) => void);
+    return () => set.delete(fn as (m: ServerMsg) => void);
+  }
+
+  /** Every server message, after on() handlers of its type (the store reducer uses this). */
+  onAny(fn: (msg: ServerMsg) => void): () => void {
+    return this.on('*' as ServerMsgType, fn as Handler<ServerMsgType>);
+  }
+
+  onState(fn: (s: ConnState) => void): () => void {
+    this.stateCbs.add(fn);
+    return () => this.stateCbs.delete(fn);
+  }
+
+  // -----------------------------------------------------------------------------------------------------------
+
+  private open() {
+    this.clock.clearTimeout(this.retryTimer);
+    this.transport?.close();
+    this.channel.detach();
+    if (this.state.status !== 'reconnecting') this.setState({ ...this.state, status: 'connecting' });
+    const t = this.connectFn(this.url);
+    this.transport = t;
+    this.lastHeard = this.clock.now();
+    const opened = () => {
+      if (this.transport !== t) return;
+      this.handshake();
+    };
+    // Browser sockets open later; memory links are open at once.
+    if (t.isOpen) opened();
+    else (t as Transport & { onOpen?: (cb: () => void) => void }).onOpen?.(opened);
+    t.onMessage((d) => this.transport === t && this.onFrame(d));
+    t.onClose(() => this.transport === t && this.onLinkDown());
+    this.startTimers();
+  }
+
+  private handshake() {
+    const t = this.transport;
+    if (!t || !this.intent) return;
+    let m: ClientMsgOf<'create'> | ClientMsgOf<'join'>;
+    if (this.session && this.intent.t === 'join' && this.session.code === this.intent.code) {
+      m = { t: 'join', code: this.session.code, name: this.session.name, v: PROTOCOL_VERSION, token: this.session.token, ack: this.channel.receivedSeq };
+    } else if (this.intent.t === 'create') {
+      m = { t: 'create', name: this.intent.name, v: PROTOCOL_VERSION };
+    } else {
+      m = { t: 'join', code: this.intent.code, name: this.intent.name, v: PROTOCOL_VERSION, spectate: this.intent.spectate };
+    }
+    t.send(JSON.stringify({ m }));
+  }
+
+  private onFrame(data: string) {
+    this.lastHeard = this.clock.now();
+    for (const msg of this.channel.receive(data)) this.dispatch(msg);
+  }
+
+  private dispatch(msg: ServerMsg) {
+    switch (msg.t) {
+      case 'welcome': {
+        if (!msg.resumed) this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t) });
+        const t = this.transport!;
+        this.channel.attach((d) => t.send(d), msg.ack, this.clock.now());
+        this.session = { code: msg.room.code, token: msg.token, name: this.intent?.name ?? this.session?.name ?? '' };
+        this.intent = { t: 'join', code: msg.room.code, name: this.session.name };
+        try {
+          this.storage?.setItem(TOKEN_KEY, JSON.stringify(this.session));
+        } catch {
+          /* blocked storage: resume works until reload */
+        }
+        this.attempt = 0;
+        this.setState({ status: 'connected', rttMs: this.state.rttMs, deadline: null });
+        this.ping();
+        break;
+      }
+      case 'pong': {
+        const sent = this.pings.get(msg.n);
+        this.pings.delete(msg.n);
+        if (sent !== undefined) {
+          this.clockSync.sample(sent, this.clock.now(), msg.serverNow);
+          if (this.clockSync.rtt !== this.state.rttMs) this.setState({ ...this.state, rttMs: Math.round(this.clockSync.rtt) });
+        }
+        break;
+      }
+      case 'error':
+        if (msg.code === 'badToken' || msg.code === 'roomNotFound') {
+          // The server no longer knows this seat (restart, or grace over and the room is gone).
+          if (this.session) {
+            this.forgetSession();
+            this.intent = null;
+            this.setState({ status: 'lost', rttMs: this.state.rttMs, deadline: null });
+          }
+        }
+        if (msg.code === 'replaced') this.intent = null;
+        break;
+    }
+    for (const fn of this.handlers.get(msg.t) ?? []) fn(msg);
+    for (const fn of this.handlers.get('*') ?? []) fn(msg);
+  }
+
+  private onLinkDown() {
+    this.channel.detach();
+    this.transport = null;
+    if (!this.intent) {
+      this.stopTimers();
+      if (this.state.status !== 'lost') this.setState({ ...this.state, status: 'idle', deadline: null });
+      return;
+    }
+    if (!this.session) {
+      // Never got in: report and stop (the lobby shows the error).
+      this.stopTimers();
+      this.setState({ ...this.state, status: 'lost', deadline: null });
+      return;
+    }
+    const deadline = this.state.deadline ?? this.clock.now() + RECONNECT_GRACE_MS;
+    this.setState({ status: this.clock.now() > deadline ? 'lost' : 'reconnecting', rttMs: this.state.rttMs, deadline });
+    const wait = RECONNECT_BACKOFF_MS[Math.min(this.attempt, RECONNECT_BACKOFF_MS.length - 1)];
+    this.attempt++;
+    this.retryTimer = this.clock.setTimeout(() => this.open(), wait);
+  }
+
+  private ping() {
+    if (!this.transport?.isOpen) return;
+    const n = ++this.pingN;
+    this.pings.set(n, this.clock.now());
+    if (this.pings.size > 16) this.pings.delete(this.pings.keys().next().value!);
+    this.send({ t: 'ping', n });
+  }
+
+  private startTimers() {
+    if (this.timer !== null) return;
+    const beat = () => {
+      this.timer = this.clock.setTimeout(beat, HEARTBEAT_MS);
+      if (!this.transport) return;
+      if (this.clock.now() - this.lastHeard > HEARTBEAT_TIMEOUT_MS) {
+        // Silent link: drop it and reconnect.
+        const t = this.transport;
+        this.transport = null;
+        t.close();
+        this.onLinkDown();
+        return;
+      }
+      if (this.channel.attached) {
+        this.ping();
+        this.channel.tick(this.clock.now());
+      }
+    };
+    this.timer = this.clock.setTimeout(beat, HEARTBEAT_MS);
+  }
+
+  private stopTimers() {
+    this.clock.clearTimeout(this.timer);
+    this.clock.clearTimeout(this.retryTimer);
+    this.timer = null;
+  }
+
+  private forgetSession() {
+    this.session = null;
+    this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
+    try {
+      this.storage?.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private setState(s: ConnState) {
+    this.state = s;
+    for (const fn of this.stateCbs) fn(s);
+  }
+}
+
+function defaultUrl(): string {
+  if (typeof location === 'undefined') return `ws://localhost:5173${WS_PATH}`;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
+}
+
+function safeSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** A browser WebSocket as a Transport (with onOpen, which Connection waits for). */
+export function browserSocket(url: string): Transport & { onOpen(cb: () => void): void } {
+  const ws = new WebSocket(url);
+  const closeCbs: (() => void)[] = [];
+  let closed = false;
+  const fireClose = () => {
+    if (closed) return;
+    closed = true;
+    for (const cb of closeCbs) cb();
+  };
+  ws.addEventListener('close', fireClose);
+  ws.addEventListener('error', fireClose);
+  return {
+    get isOpen() {
+      return ws.readyState === WebSocket.OPEN;
+    },
+    send(d) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(d);
+    },
+    close() {
+      ws.close();
+      fireClose();
+    },
+    onMessage(cb) {
+      ws.addEventListener('message', (e) => typeof e.data === 'string' && cb(e.data));
+    },
+    onClose(cb) {
+      closeCbs.push(cb);
+    },
+    onOpen(cb) {
+      ws.addEventListener('open', cb);
+    },
+  };
+}

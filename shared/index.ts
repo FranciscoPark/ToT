@@ -8,3 +8,5 @@ export * from './engine.ts';
 export * from './snapshot.ts';
 export * from './protocol.ts';
 export * from './validate.ts';
+export * from './transport.ts';
+export * from './reliable.ts';

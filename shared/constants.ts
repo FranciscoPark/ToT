@@ -59,8 +59,12 @@ export const COUNTDOWN_MS = 3000;
 export const ROUND_RESULT_MS = 5000;
 /** A dropped player may come back this long; after that they are out for the round. */
 export const RECONNECT_GRACE_MS = 10_000;
-/** Client heartbeat interval; the server closes a socket silent for HEARTBEAT_TIMEOUT_MS. */
-export const HEARTBEAT_MS = 2000;
-export const HEARTBEAT_TIMEOUT_MS = 10_000;
+/** Ping interval (both sides); a link silent for HEARTBEAT_TIMEOUT_MS is treated as dead and closed. */
+export const HEARTBEAT_MS = 1000;
+export const HEARTBEAT_TIMEOUT_MS = 4000;
 /** Largest WebSocket message the server accepts (bytes). */
 export const MAX_MESSAGE_BYTES = 4096;
+/** Client reconnect backoff steps (ms); the last one repeats. */
+export const RECONNECT_BACKOFF_MS = [250, 500, 1000, 2000] as const;
+/** Resend an unacked reliable message after this long. */
+export const RESEND_MS = 1000;

@@ -523,3 +523,24 @@ export function step(state: GameState, actions: readonly Action[], nowMs: number
   g.lastMs = now;
   return { state: g, events };
 }
+
+/**
+ * Rebuild a game from the server's copy of a board (after a page reload in the middle of a round): the visible
+ * cells, how many pieces were locked and the held piece put the bag at the right place. Combo, back-to-back and
+ * the hidden rows are not in the snapshot and start fresh.
+ */
+export function restoreGame(opts: GameOptions & { cells: readonly Cell[]; pieces: number; hold: PieceKind | null; pending?: GarbageBatch[]; nowMs: number }): GameState {
+  const options: Required<GameOptions> = { tspinBonus: false, softDropFactor: DEFAULT_SDF, seed: opts.seed, ...(opts.tspinBonus !== undefined && { tspinBonus: opts.tspinBonus }), ...(opts.softDropFactor !== undefined && { softDropFactor: opts.softDropFactor }) };
+  let bag = createBag(opts.seed);
+  // Every locked piece, and the held one, came out of the sequence already.
+  const drawn = opts.pieces + (opts.hold ? 1 : 0);
+  for (let i = 0; i < drawn; i++) bag = drawPiece(bag).bag;
+  const g = createGame({ ...options, seed: opts.seed });
+  const matrix = emptyMatrix();
+  opts.cells.forEach((c, i) => (matrix[i] = c));
+  const fresh: GameState = { ...g, matrix, bag, queue: [], hold: opts.hold, pending: (opts.pending ?? []).map((b) => ({ ...b })), lastMs: opts.nowMs, active: null };
+  fresh.stats = { ...fresh.stats, pieces: opts.pieces };
+  refillQueue(fresh);
+  spawnNext(fresh, []);
+  return fresh;
+}
