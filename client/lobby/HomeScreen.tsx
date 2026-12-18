@@ -248,10 +248,16 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
             {codeErr}
           </span>
 
-          {offerSpectate && (
-            <button type="button" className="lb-btn" data-testid="join-spectator" disabled={busy} onClick={() => submit('join', true)}>
-              {t('home.joinAsSpectator')}
+          {joinCode ? (
+            <button type="button" className="lb-btn ghost wide" data-testid="join-spectator" disabled={busy} onClick={() => submit('join', true)}>
+              {t('home.watchOnly')}
             </button>
+          ) : (
+            offerSpectate && (
+              <button type="button" className="lb-btn" data-testid="join-spectator" disabled={busy} onClick={() => submit('join', true)}>
+                {t('home.joinAsSpectator')}
+              </button>
+            )
           )}
 
           {busy && (

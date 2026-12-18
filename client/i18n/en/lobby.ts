@@ -16,6 +16,7 @@ export const lobby = {
   'home.invitedHint': 'Pick a nickname and you are in.',
   'home.otherRoom': 'Not this room? Back to home',
   'home.joinAsSpectator': 'Join as spectator',
+  'home.watchOnly': 'Just watch',
   'home.resuming': 'Rejoining your room…',
   'home.connecting': 'Connecting…',
   'home.seatLost': 'The connection was down too long, so your seat in room {code} was given up.',
