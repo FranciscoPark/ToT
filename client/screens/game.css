@@ -166,7 +166,9 @@
     width: 100%;
   }
   .top-bar {
-    min-height: var(--touch-min);
+    /* The 44 px mode button gets a little room above and below, so it sits inside the bar instead of filling it. */
+    min-height: calc(var(--touch-min) + 2 * var(--space-3xs) + var(--rule));
+    padding-block: var(--space-3xs);
     gap: var(--space-sm);
   }
   .game-screen > .game-center:has(.spectator-view) {
