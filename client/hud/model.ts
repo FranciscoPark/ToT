@@ -1,6 +1,7 @@
 import { COLS, GARBAGE, GARBAGE_DANGER, suddenDeathStage, VISIBLE_ROWS, type PlayerId, type PlayerView, type RoundStanding, type TargetMode, type VisibleBoard } from '../../shared/index.ts';
 import { rankPlayers } from '../lobby/rank.ts';
 import type { Tally } from '../lobby/tally.ts';
+import { graceLeftMs } from '../net/connection.ts';
 import type { ClientState } from '../store/store.ts';
 
 /*
@@ -148,22 +149,28 @@ export function iAmOut(s: OutState): boolean {
   return !isSpectator(s) && (s.local.dead || myPlace(s) !== null);
 }
 
-/** The link has been down past the grace: the badge's countdown (badgeOf) reads 0 on this same deadline. */
+/** The link has been down past the grace: the badge's countdown (badgeOf) reads 0 s at this same moment. */
 export function graceOver(c: ClientState['conn'], now: number): boolean {
-  return c.status === 'reconnecting' && c.deadline !== null && now >= c.deadline;
+  return graceLeftMs(c, now) === 0;
 }
 
 /**
- * Whether my own board must stop for the rest of this round although it did not top out: the server counted me out
- * (my place is known), or the link has been down past the grace, so the server counts me out without hearing from me
+ * Whether my own board stops taking input although it did not top out: the server counted me out (my place is
+ * known), or the link has been down past the grace, so the server counts me out without hearing from me
  * (decision #25). `wasHeld` is the previous answer: once past the grace it holds through the reconnect (the link is
- * back before the server's verdict arrives) until the caller passes false on the `resume` snapshot, whose places
- * then decide. The server's grace may start a little later than mine (it can notice the drop up to a heartbeat
- * timeout later), so a resume that still lists me alive lets me play on.
+ * back before the server's verdict arrives) until a `resume` snapshot lists me alive (resumeKeepsMe), or a new
+ * round starts. The server may notice the drop up to a heartbeat timeout later than I do, so its grace can still be
+ * running when mine is over.
  */
 export function heldOut(wasHeld: boolean, s: Pick<ClientState, 'conn' | 'me' | 'places'>, now: number): boolean {
   if (isSpectator(s)) return false;
   return myPlace(s) !== null || wasHeld || graceOver(s.conn, now);
+}
+
+/** A `resume` snapshot of this same round that still has me alive: the server's grace had not run out. A resume
+ * without a round (the round is over) or of another round says nothing about this one. */
+export function resumeKeepsMe(msg: { round: { round: number; alive: PlayerId[] } | null }, round: number, me: PlayerId): boolean {
+  return !!msg.round && msg.round.round === round && msg.round.alive.includes(me);
 }
 
 /** After my elimination: how long the KO and my rank stay on my own (dead) board before the watching layout. */
@@ -252,7 +259,7 @@ export function badgeOf(s: Pick<ClientState, 'conn'>, now: number): BadgeVM {
     case 'connected':
       return { kind: 'ok', rttMs: c.rttMs, quality: c.rttMs < 100 ? 'good' : c.rttMs < 250 ? 'fair' : 'poor' };
     case 'reconnecting':
-      return { kind: 'reconnecting', seconds: Math.max(0, Math.ceil(((c.deadline ?? now) - now) / 1000)) };
+      return { kind: 'reconnecting', seconds: Math.ceil(graceLeftMs(c, now)! / 1000) };
     case 'lost':
       return { kind: 'lost' };
     case 'connecting':

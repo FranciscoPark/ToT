@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type GameState, type GarbageBatch, NEXT_COUNT, type TargetMode, suddenDeathStage, COLS, cellsOf, decodeBoard, encodeBoard, ghostOf } from '../../shared/index.ts';
 import { navigate } from '../app/router.ts';
-import { heldOut } from '../hud/model.ts';
+import { heldOut, myPlace, resumeKeepsMe } from '../hud/model.ts';
 import { useI18n } from '../i18n/index.ts';
 import { loadHandling, TARGET_KEYS } from '../settings/handling.ts';
 import { send, store, useStore } from '../store/store.ts';
@@ -147,10 +147,14 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     let finished = false;
     let lastBoardPieces = -1;
     let raf = 0;
-    /** Out of the round by the server's say (or past the reconnect grace) without topping out: no input, no ticks, no `dead` sent. */
+    /** Out of the round by the server's say (or past the reconnect grace) without topping out: input is ignored and
+     * the board is dimmed; the loop keeps running like an idle player's, so letting go again needs no catch-up. */
     let held = false;
     let shownHeld = false;
-    const offResume = store.conn.on('resume', () => (held = false));
+    const offResume = store.conn.on('resume', (m) => {
+      const s = store.get();
+      if (mode === 'versus' && s.round && s.me && resumeKeepsMe(m, s.round.round, s.me.id)) held = false;
+    });
     root.dataset.held = 'false';
 
     let touch = isTouchUi();
@@ -228,9 +232,9 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       const stage = suddenDeathStage(Math.max(0, elapsed));
       const now = performance.now();
       const p = lastPublished;
-      if (force || pending !== p.pending || stage !== p.stage || (loop.dead || held) !== p.dead || now - p.at > 250) {
-        lastPublished = { pending, stage, dead: loop.dead || held, at: now };
-        store.setLocal({ pending, stage, dead: loop.dead || held, elapsedMs: Math.max(0, Math.round(elapsed)) });
+      if (force || pending !== p.pending || stage !== p.stage || loop.dead !== p.dead || now - p.at > 250) {
+        lastPublished = { pending, stage, dead: loop.dead, at: now };
+        store.setLocal({ pending, stage, dead: loop.dead, elapsedMs: Math.max(0, Math.round(elapsed)) });
       }
     };
 
@@ -239,14 +243,16 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     const step = (renderToo: boolean) => {
       if (finished) return;
       const elapsed = performance.now() - startPerf;
-      held = mode === 'versus' && inRound && !loop.dead && heldOut(held, store.get(), Date.now());
+      const s = store.get();
+      held = mode === 'versus' && inRound && !loop.dead && heldOut(held, s, store.conn.now());
       if (held !== shownHeld) {
         shownHeld = held;
         root.dataset.held = String(held);
         input.releaseAll();
         setOut(held);
       }
-      if (inRound && !frozen() && !held) loop.tick(elapsed);
+      // Once the server has counted me out (my place is known) nothing can bring this round back: stop the loop.
+      if (inRound && !frozen() && !(held && myPlace(s) !== null)) loop.tick(elapsed);
       else input.poll(elapsed);
       if (renderToo && cell > 0) draw(loop.state);
       publish(elapsed);
@@ -284,11 +290,11 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
         return;
       }
       const ti = (TARGET_KEYS as readonly string[]).indexOf(e.code);
-      if (mode === 'versus' && ti >= 0 && !e.repeat && inRound) {
+      if (mode === 'versus' && ti >= 0 && !e.repeat && inRound && !held) {
         pickTarget(ti);
         return;
       }
-      if (mode === 'versus' && !e.repeat && inRound && (e.code === 'Digit0' || e.code === 'Digit9')) {
+      if (mode === 'versus' && !e.repeat && inRound && !held && (e.code === 'Digit0' || e.code === 'Digit9')) {
         const m: TargetMode = e.code === 'Digit0' ? 'random' : 'retaliate';
         if (store.get().round?.settings.allowedTargeting.includes(m)) send({ t: 'target', mode: m });
         return;
