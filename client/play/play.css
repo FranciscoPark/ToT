@@ -12,14 +12,15 @@
   height: 100%;
   min-height: 60vh;
   box-sizing: border-box;
-  padding: 1vmin;
+  /* Extra room above the "Hold"/"Next" labels: a label sits closer to its slot than to the bar above it. */
+  padding: calc(1vmin + var(--space-xs, 0.5rem)) 1vmin 1vmin;
   color: var(--pf-fg);
 }
 .playfield-side {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1vmin;
+  gap: var(--space-2xs, 0.25rem);
   flex: 0 0 auto;
   min-width: calc(var(--mini, 20px) * 4);
 }
