@@ -22,7 +22,7 @@ All pictures are the real game, taken mid-match against bots (`npm run shots` re
 
 ![The home screen: nickname, create a room, join with a room code](docs/screenshots/readme/home.png)
 
-**Home.** Type a nickname and create a room, or join with a code a friend sent. (The home screen is shown in Korean; `?lang=en` switches it.)
+**Home.** Type a nickname and create a room, or join with a code a friend sent. The language switch (한국어 / English) is at the lower right; the home screen above is shown in Korean.
 
 ![The same game screen in three themes, night, paper and neon, side by side](docs/screenshots/readme/themes.png)
 

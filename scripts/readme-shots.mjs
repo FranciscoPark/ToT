@@ -1,12 +1,13 @@
 /*
- * Takes the README pictures: npm run shots  ->  docs/screenshots/readme/*.png
+ * Takes the README pictures: npm run shots  ->  docs/screenshots/readme/*.png (and the four home screens docs/DESIGN.md lists:
+ * docs/screenshots/home-{night,paper,neon,en-night}.png)
  *
  * It starts the real server (from dist/, so build first; `npm run shots` does) on a free port, plays real rooms in headless
  * Chrome with in-process bots (sim/botClient.ts) in the other seats, and screenshots the real screens. Nicknames, room size
  * and bot seeds are fixed; the play itself runs in real time, so boards differ a little between runs. It exits on its own.
  *
  *   npm run shots            all pictures
- *   npm run shots -- game    only the pictures whose scene name contains "game" (home, lobby, game, phone)
+ *   npm run shots -- game    only the pictures whose scene name contains "game" (home, game, phone)
  */
 import { mkdirSync, writeFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -110,6 +111,8 @@ async function playToMoment(lang, sfx) {
 }
 
 const shot = async (page, name, opts = {}) => {
+  await page.mouse.move(2, 2).catch(() => {}); // no hover or focus ring left over from the last click
+  await sleep(150);
   const file = `${OUT}${name}.png`;
   await page.screenshot({ path: file, ...opts });
   return file;
@@ -185,6 +188,20 @@ async function themeStrip(me, name) {
   await ctx.close();
   await me.page.evaluate(() => (document.documentElement.dataset.theme = 'night'));
 }
+
+// docs/DESIGN.md lists the home screen in each theme and in English: docs/screenshots/home-<theme>.png, home-en-night.png.
+await scene('home-themes', async () => {
+  const DOCS = fileURLToPath(new URL('../docs/screenshots/', import.meta.url));
+  for (const [theme, lang, file] of [['night', 'ko', 'home-night'], ['paper', 'ko', 'home-paper'], ['neon', 'ko', 'home-neon'], ['night', 'en', 'home-en-night']]) {
+    const p = await newPage('home', { lang, theme });
+    await p.page.goto(app.url);
+    await p.page.waitForSelector('[data-testid="create"]');
+    await p.page.mouse.move(2, 2);
+    await sleep(500);
+    await p.page.screenshot({ path: `${DOCS}${file}.png` });
+    await p.context.close();
+  }
+});
 
 for (const lang of ['ko', 'en']) {
   const sfx = lang === 'en' ? '-en' : '';

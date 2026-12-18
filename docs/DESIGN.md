@@ -122,7 +122,7 @@
 
 남은 것: 게임 렌더 검사에서 REFLEX 71(라벨 "홀드"/"다음" 위아래 간격)이 하나 나오는데, play 레인 파일(`client/play/PlayField.tsx`)의 지적이라 그 레인에 넘긴다. 대기실에는 칸 모양이 없다는 리뷰 의견이 있었다. 좌석 카드를 판 칸처럼 만들면 카드 위장이 되므로 지금은 두고, lobby 레인이 결과 화면에서 다시 본다.
 
-스크린숏(1280×720, 홈 그림 `home-*.png`와 `home-en-night.png`은 폐기된 타일 워드마크와 두 열 홈을 담은 옛 그림이라 다시 찍기 전까지 현재 화면과 다르다): `docs/screenshots/home-night.png`, `room-night.png`, `game-night.png`, `game-result-night.png`, `home-en-night.png`, 그리고 `-paper`, `-neon` 판.
+스크린숏(1280×720, 2026-12-18에 `npm run shots`로 다시 찍은 홈 그림 `home-*.png`와 `home-en-night.png`은 현재 글자 제목 홈이다. 방, 게임, 결과 그림은 옛 디자인 때 것이다): `docs/screenshots/home-night.png`, `room-night.png`, `game-night.png`, `game-result-night.png`, `home-en-night.png`, 그리고 `-paper`, `-neon` 판.
 
 ## 10. 모바일 패치 (2026-12-18)
 
