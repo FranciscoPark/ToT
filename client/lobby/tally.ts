@@ -1,4 +1,5 @@
 import type { PlayerId, RoundStanding, ServerMsgOf } from '../../shared/index.ts';
+import type { Connection } from '../net/connection.ts';
 import { store } from '../store/store.ts';
 
 /*
@@ -31,6 +32,7 @@ let closed = false;
 const seen = new Set<number>();
 
 function onRoundEnd(m: ServerMsgOf<'roundEnd'>) {
+  // The room-wide round id (never reset, not the per-match number): a resent result counts once.
   const key = m.round;
   if (seen.has(key)) return;
   seen.add(key);
@@ -47,20 +49,26 @@ export function resetTally(): void {
   seen.clear();
 }
 
+/** Keep the tally from one connection's messages (the app's, or a test's). */
+export function tallyOn(conn: Pick<Connection, 'on'>): void {
+  conn.on('roundEnd', onRoundEnd);
+  conn.on('matchEnd', () => {
+    closed = true;
+  });
+  // A rematch goes from matchEnd straight to the next start, never through the lobby: the start resets.
+  conn.on('start', () => {
+    if (closed) resetTally();
+  });
+  conn.on('room', (m) => {
+    if (m.room.phase === 'lobby') resetTally();
+  });
+}
+
 let wired = false;
 /** Listen on the app's connection (idempotent). */
 export function wireTally(): void {
   if (wired) return;
   wired = true;
-  store.conn.on('roundEnd', onRoundEnd);
-  store.conn.on('matchEnd', () => {
-    closed = true;
-  });
-  store.conn.on('start', () => {
-    if (closed) resetTally();
-  });
-  store.conn.on('room', (m) => {
-    if (m.room.phase === 'lobby') resetTally();
-  });
+  tallyOn(store.conn);
 }
 wireTally();

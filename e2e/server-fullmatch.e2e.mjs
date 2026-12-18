@@ -75,11 +75,16 @@ await test('a player tops out: round result, then the match result (first to 1 w
   await screenshot(host, 'server-fullmatch-results');
 });
 
-await test('rematch: both ask, a new match starts', async () => {
+await test('rematch: both ask, a new match starts at round 1 (not 2: the round id carries on, the shown number does not)', async () => {
   await host.click('[data-testid="rematch"]');
   await guest.click('[data-testid="rematch"]');
   for (const p of [host, guest]) await p.waitForSelector('[data-testid="playfield"]', { timeout: 10_000 });
   await host.waitForSelector('[data-testid="countdown"], [data-testid="go"]', { timeout: 5000 }).catch(() => {});
+  await screenshot(host, 'server-fullmatch-rematch');
+  for (const p of [host, guest, watcher]) {
+    const shown = await p.locator('[data-testid="round"]').innerText();
+    assert(shown.match(/\d+/)?.[0] === '1', `rematch round shown as "${shown}"`);
+  }
 });
 
 await test('no unexpected console or page errors', async () => {

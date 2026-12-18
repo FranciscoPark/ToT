@@ -8,6 +8,8 @@ import {
   RECONNECT_GRACE_MS,
   ROUND_RESULT_MS,
 } from '../../shared/index.ts';
+import { topBarOf } from '../../client/hud/model.ts';
+import { getTally, resetTally, tallyOn } from '../../client/lobby/tally.ts';
 import { EMPTY_ROOM_MS, MATCH_END_MS, ROUND_SETTLE_MS } from '../rooms/room.ts';
 import { Bot, type BotOptions, seeded, server } from './rooms-harness.ts';
 
@@ -242,6 +244,60 @@ describe('rooms: rounds', () => {
     expect(a.room!.phase).toBe('countdown');
     expect(a.room!.players.every((p) => p.wins === 0)).toBe(true);
     expect(a.of('start').length).toBe(3);
+  });
+
+  it('after a rematch the first round shows as round 1 again; the round id and the match tally carry on', () => {
+    const srv = server();
+    const { bots, host } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9, rematch: false });
+    const [a, b] = bots;
+    resetTally();
+    tallyOn(a.conn);
+    const shown = () => topBarOf({ room: a.room, round: null, me: null, places: {}, local: { dead: false } }, 0).round;
+    const playRound = (loser: Bot) => {
+      srv.clock.advance(COUNTDOWN_MS + 400);
+      loser.send({ t: 'dead', at: 400 });
+      srv.clock.advance(ROUND_SETTLE_MS + 100);
+    };
+    host.send({ t: 'settings', settings: { winsToMatch: 2 } });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(100);
+    expect(shown()).toBe(1);
+    playRound(b);
+    srv.clock.advance(ROUND_RESULT_MS);
+    expect(shown()).toBe(2);
+    playRound(a);
+    srv.clock.advance(ROUND_RESULT_MS);
+    expect(shown()).toBe(3);
+    playRound(b);
+    srv.clock.advance(ROUND_RESULT_MS);
+    expect(a.room!.phase).toBe('matchEnd');
+    expect(getTally().rounds).toBe(3);
+    // Rematch straight from matchEnd (no lobby in between).
+    for (const x of bots) x.send({ t: 'rematch' });
+    srv.clock.advance(100);
+    expect(a.room!.phase).toBe('countdown');
+    expect(shown()).toBe(1);
+    expect(a.room!.round).toBe(4);
+    expect(a.of('start').at(-1)!.round).toBe(4);
+    playRound(b);
+    expect(a.of('roundEnd').at(-1)!.round).toBe(4);
+    expect(shown()).toBe(1);
+    // The new match's tally holds its round 1 (not dropped, not mixed with the last match).
+    expect(getTally().rounds).toBe(1);
+    expect(getTally().places[a.id]).toEqual([1]);
+    srv.clock.advance(ROUND_RESULT_MS);
+    expect(shown()).toBe(2);
+    // A match after a trip to the lobby starts at 1 too.
+    playRound(b);
+    srv.clock.advance(ROUND_RESULT_MS + MATCH_END_MS);
+    expect(a.room!.phase).toBe('lobby');
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(100);
+    expect(shown()).toBe(1);
+    expect(a.room!.round).toBe(6);
+    resetTally();
   });
 
   it('matchEnd goes back to the lobby after MATCH_END_MS; a simultaneous top-out is a draw (no winner)', () => {
