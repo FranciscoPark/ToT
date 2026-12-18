@@ -1,10 +1,10 @@
 // Garbage meter (one tick per board row, number at the top of the fill, danger beyond colour), the English wins
 // label, and the flash on the card of whoever just sent me garbage. Preview page: real GameScreen and PlayField.
-import { createServer } from 'vite';
+import { createPreviewServer } from './vite-preview.mjs';
 import { assert, done, launchBrowser, onExit, screenshot, test } from './lib.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
-const vite = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
+const vite = await createPreviewServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
 await vite.listen();
 onExit(() => vite.close());
 const url = `http://127.0.0.1:${vite.httpServer.address().port}/client/hud/preview/index.html`;

@@ -1,10 +1,10 @@
 // Layout of the versus screen: 4 viewports x 2..6 players, nothing overlapping, cut off or scrolling.
 // Uses the HUD preview page (real GameScreen + PlayField over fake store states). Screenshots: screenshots/layout-*.png.
-import { createServer } from 'vite';
+import { createPreviewServer } from './vite-preview.mjs';
 import { assert, done, launchBrowser, onExit, screenshot, test } from './lib.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
-const vite = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
+const vite = await createPreviewServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
 await vite.listen();
 onExit(() => vite.close());
 const url = `http://127.0.0.1:${vite.httpServer.address().port}/client/hud/preview/index.html`;
