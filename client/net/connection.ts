@@ -359,10 +359,17 @@ export class Connection {
         this.gid = Math.max(this.gid, msg.id);
         break;
       case 'welcome': {
-        if (!msg.resumed) this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t) });
+        if (!msg.resumed || msg.retaken) this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t) });
+        if (msg.retaken) {
+          // A held seat taken back by nickname: a new stream, and nothing of an earlier seat's garbage count.
+          this.garbageRound = 0;
+          this.gid = 0;
+        }
         const t = this.transport!;
         this.channel.attach((d) => t.send(d), msg.ack, this.clock.now());
-        this.session = { code: msg.room.code, token: msg.token, name: this.intent?.name ?? this.session?.name ?? '' };
+        // A seat taken back by nickname keeps its own spelling (the joiner may have typed 'ann' for 'Ann').
+        const seatName = msg.retaken ? [...msg.room.players, ...msg.room.spectators].find((p) => p.id === msg.you)?.name : undefined;
+        this.session = { code: msg.room.code, token: msg.token, name: seatName ?? this.intent?.name ?? this.session?.name ?? '' };
         this.intent = { t: 'join', code: msg.room.code, name: this.session.name };
         try {
           this.storage?.setItem(TOKEN_KEY, JSON.stringify(this.session));

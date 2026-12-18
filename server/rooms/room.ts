@@ -215,17 +215,26 @@ export class Room {
     return this.members.get(id)?.seat === null;
   }
 
-  nameTaken(name: string): boolean {
+  /** The member with this nickname (case-insensitive), if any: the one comparison for "same name". */
+  private byName(name: string): Member | undefined {
     const key = name.toLocaleLowerCase();
-    for (const m of this.members.values()) if (m.name.toLocaleLowerCase() === key) return true;
-    return false;
+    for (const m of this.members.values()) if (m.name.toLocaleLowerCase() === key) return m;
+    return undefined;
   }
 
-  /** The name clashes with a member whose link is down: the seat is being held for them. */
-  nameHeld(name: string): boolean {
-    const key = name.toLocaleLowerCase();
-    for (const m of this.members.values()) if (m.name.toLocaleLowerCase() === key && !m.connected) return true;
-    return false;
+  nameTaken(name: string): boolean {
+    return this.byName(name) !== undefined;
+  }
+
+  /**
+   * The session holding this nickname's seat while its player is disconnected, if any. Disconnected means the
+   * server saw the socket close (a closed tab, or the heartbeat timeout closing a silent one): `connected` false
+   * from `disconnected()` until a resume or takeover. A socket that is silent but not timed out yet is still
+   * connected, so its name stays plainly taken. Decision #33: a join with this name takes the seat over.
+   */
+  heldSession(name: string): Session | undefined {
+    const m = this.byName(name);
+    return m && !m.connected ? m.s : undefined;
   }
 
   get connectedCount(): number {
@@ -306,8 +315,11 @@ export class Room {
     this.broadcastRoom();
   }
 
-  /** The member's socket is back: welcome resumed, then the round in progress. */
-  resumed(s: Session): void {
+  /**
+   * The member's socket is back: welcome resumed, then the round in progress. `retaken`: it came back by nickname
+   * (decision #33), on a fresh stream; the rest is the same as a token resume after a page reload.
+   */
+  resumed(s: Session, retaken = false): void {
     const m = this.members.get(s.id);
     if (!m) {
       s.error('roomNotFound');
@@ -320,7 +332,7 @@ export class Room {
     this.clearGrace(s.id);
     this.clearHold(s.id);
     this.cancelEmpty();
-    s.welcome(this.view(), { spectator: m.seat === null, resumed: true });
+    s.welcome(this.view(), { spectator: m.seat === null, resumed: true, ...(retaken && { retaken }) });
     s.send({ t: 'resume', round: this.snapshot() });
     if (s.reloaded) this.redeliver(s);
     this.broadcastRoom();

@@ -101,7 +101,16 @@ export function createRoomService(getHub: () => Hub, log: (l: string) => void, c
       const code = cleanCode(msg.code);
       const room = code ? rooms.get(code) : undefined;
       if (!room) return s.error('roomNotFound');
-      if (room.nameTaken(name)) return s.error('nameTaken', room.nameHeld(name) ? 'held' : undefined);
+      // Decision #33: the name of a disconnected member takes their seat over (same seat, wins, host role, round
+      // state), unless this joiner asked only to watch a held seat. A connected member's name is simply taken.
+      const held = room.heldSession(name);
+      if (held && !(msg.spectate && !room.isSpectator(held.id)) && s.takeOver?.(held)) {
+        log(`room ${room.code}: ${held.id} retaken by nickname`);
+        room.resumed(held, true);
+        return;
+      }
+      // 'held' only tells a watch-only joiner to press Join instead; a refused takeover is a plain clash.
+      if (room.nameTaken(name)) return s.error('nameTaken', held && msg.spectate ? 'held' : undefined);
       const spectator = room.addMember(s, name, !!msg.spectate);
       s.welcome(room.view(), { spectator, resumed: false });
       // Joined mid-round (a late seat waits for the next round, or a spectator): the round in progress, so the

@@ -96,7 +96,7 @@ await test('duplicate nickname is rejected next to the name field, and a new nam
   await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 3);
 });
 
-await test('a nickname held for a disconnected player says so, and reopening the closed tab (saved session) gets the seat back', async () => {
+await test('a closed tab: Just watch under its name says the seat is held; joining with the name takes the seat back (decision #33)', async () => {
   const ghost = await newPlayer('ghost');
   await ghost.goto(link);
   await ghost.fill('[data-testid="name-input"]', 'Ghost');
@@ -104,31 +104,39 @@ await test('a nickname held for a disconnected player says so, and reopening the
   await ghost.waitForSelector('[data-testid="room"]');
   const saved = await ghost.evaluate(() => sessionStorage.getItem('tot.session'));
   assert(saved, 'the seat token is in sessionStorage');
+  const seatsBefore = await seatNames(host);
   await ghost.context().close();
-  // A fresh tab with the same nickname: the seat is held, and the message explains why.
+  await host.waitForSelector('[data-testid="seat"][data-name="Ghost"].off');
+  // Asking only to watch under the held name: refused, and the message says how to get the seat back.
   const retry = await newPlayer('retry');
   await retry.goto(link);
-  let msg = '';
-  for (let i = 0; i < 20 && !msg.includes('연결이 끊긴'); i++) {
-    await retry.fill('[data-testid="name-input"]', 'Ghost');
-    await retry.click('[data-testid="join"]');
-    await retry.waitForSelector('[data-testid="name-error"][role="alert"]');
-    msg = await text(retry, '[data-testid="name-error"]');
-    if (!msg.includes('연결이 끊긴')) await retry.waitForTimeout(200);
-  }
-  assert(msg.includes('연결이 끊긴') && msg.includes('Ctrl+Shift+T'), `held message: ${msg}`);
+  await retry.fill('[data-testid="name-input"]', 'Ghost');
+  await retry.click('[data-testid="join-spectator"]');
+  await retry.waitForSelector('[data-testid="name-error"][role="alert"]');
+  const msg = await text(retry, '[data-testid="name-error"]');
+  assert(msg.includes('연결이 끊긴') && msg.includes('입장'), `held message: ${msg}`);
   await screenshot(retry, 'lobby-name-held');
-  await retry.context().close();
-  // Chrome restores sessionStorage when a closed tab is reopened: same token, same seat.
+  // Join (not watch) with the same name: the same seat, no held-name refusal, a short notice.
+  await retry.click('[data-testid="join"]');
+  await retry.waitForSelector('[data-testid="room"]');
+  const notice = await text(retry, '[data-testid="retaken-notice"]');
+  assert(notice.includes('끊겼던 자리'), `notice: ${notice}`);
+  await screenshot(retry, 'lobby-seat-retaken');
+  assert(JSON.stringify(await seatNames(retry)) === JSON.stringify(seatsBefore), `same seats ${await seatNames(retry)} vs ${seatsBefore}`);
+  await host.waitForSelector('[data-testid="seat"][data-name="Ghost"]:not(.off)');
+  assert((await host.locator('[data-testid="seat"]').count()) === 4, 'no extra seat');
+  // The closed tab reopened (Chrome restores its sessionStorage, the old token): the seat is not its any more.
   const back = await newPlayer('back');
   await back.addInitScript((v) => sessionStorage.setItem('tot.session', v), saved);
   await back.goto(link);
-  await back.waitForSelector('[data-testid="room"]');
-  assert((await seatNames(back)).includes('Ghost'), 'back in the Ghost seat');
-  assert((await host.locator('[data-testid="seat"]').count()) === 4, 'no extra seat');
-  await back.click('[data-testid="leave"]');
-  await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 3);
+  await back.waitForSelector('[data-testid="lost-panel"]');
+  await back.waitForTimeout(1500);
+  assert((await back.locator('[data-testid="room"]').count()) === 0, 'the old tab stays out');
+  assert((await retry.locator('[data-testid="room"]').count()) === 1, 'the new tab keeps the seat');
   await back.context().close();
+  await retry.click('[data-testid="leave"]');
+  await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 3);
+  await retry.context().close();
 });
 
 await test('unknown room code and bad nicknames show clear errors', async () => {

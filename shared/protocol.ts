@@ -158,8 +158,11 @@ export type ServerMsg =
       /** Base URLs friends on the same network can open (http://192.168.x.y:port); invite links use the first one
        * when this page was opened on localhost. Empty when the host has no LAN address. */
       lanUrls: string[];
-      /** True when this answered a join with a valid token (same seat, same id). */
+      /** True when this answered a join with a valid token (same seat, same id), or a takeover (`retaken`). */
       resumed: boolean;
+      /** A join without a token took over this nickname's held seat (decision #33): same seat and id, a new token, a
+       * new stream (start the reliable channel over), and the game restores from the resume snapshot like a reload. */
+      retaken?: boolean;
       /** Highest reliable sequence number the server received from this session (prunes the client's outbox). */
       ack: number;
     }

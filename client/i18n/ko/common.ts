@@ -12,6 +12,7 @@ export const common: Record<keyof typeof en, string> = {
   'conn.heldSeat': '자리는 지켜 두었어요 · 다시 연결 중…',
   'host.moved': '이제 {name} 님이 방장이에요.',
   'host.you': '이제 내가 방장이에요. 다음 매치는 내가 시작해요.',
+  'conn.retaken': '끊겼던 자리로 돌아왔어요',
   'error.roomNotFound': '그 코드의 방이 없습니다.',
   'error.nameTaken': '방에 같은 닉네임이 있습니다.',
   'error.nameInvalid': '닉네임을 1~12자로 입력하세요.',

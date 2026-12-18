@@ -410,9 +410,9 @@ describe('rooms: connections', () => {
     expect(a.of('dead').at(-1)).toMatchObject({ player: id, place: 3 });
     const held = a.room!.players.find((p) => p.id === id)!;
     expect(held).toMatchObject({ connected: false, wins: 1, alive: false, name: 'P1' });
-    // The name stays taken while the seat is held.
+    // Only watching under the held name is refused (a plain join takes the seat over: rooms-takeover.test.ts).
     const dup = new Bot(srv.hub, srv.clock, 'P1');
-    dup.conn.join(code, 'P1');
+    dup.conn.join(code, 'P1', true);
     srv.clock.advance(50);
     expect(dup.of('error').map((e) => e.code)).toEqual(['nameTaken']);
     // ...and the refusal says it is held for a disconnected player, so the UI can explain.
@@ -548,7 +548,7 @@ describe('rooms: connections', () => {
     expect(bots[1].room!.hostId).toBe(bots[1].id);
     expect(bots[1].room!.players.map((p) => p.name)).toEqual(['P0', 'P1']);
     const held = new Bot(srv.hub, srv.clock, 'p0');
-    held.conn.join(code, 'p0');
+    held.conn.join(code, 'p0', true);
     srv.clock.advance(50);
     expect(held.of('error')).toMatchObject([{ code: 'nameTaken', detail: 'held' }]);
     srv.clock.advance(LOBBY_SEAT_HOLD_MS);
