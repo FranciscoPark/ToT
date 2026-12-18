@@ -173,6 +173,26 @@ export class Connection {
     if (isReliable(msg.t)) this.persistStream();
   }
 
+  /**
+   * The page is visible again (app switched back, screen unlocked, page restored from the back/forward cache, network
+   * back). A phone freezes a hidden page and its timers, so the silence check below has not run and a dead link can
+   * still look open: check it now, and if a retry was only waiting for its timer, retry at once. The seat is taken
+   * back by the same resume path as any other reconnect; nothing here gives up or drops a session.
+   */
+  wake(): void {
+    if (!this.intent || !this.session) return;
+    if (!this.transport) {
+      if (this.state.status === 'reconnecting') this.open();
+      return;
+    }
+    if (this.clock.now() - this.lastHeard > HEARTBEAT_TIMEOUT_MS) {
+      const t = this.transport;
+      this.transport = null;
+      t.close();
+      this.onLinkDown();
+    }
+  }
+
   /** Leave the room for good. */
   leave(): void {
     if (this.transport?.isOpen) this.send({ t: 'leave' });

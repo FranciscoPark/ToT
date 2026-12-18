@@ -15,5 +15,13 @@ export const play: Record<keyof typeof en, string> = {
   'play.time': '시간',
   'play.restart': '다시 하기',
   'play.home': '홈으로',
+  'play.touch.move': '이동',
+  'play.touch.act': '회전, 홀드, 드롭',
+  'play.touch.left': '왼쪽으로',
+  'play.touch.right': '오른쪽으로',
+  'play.touch.soft': '소프트 드롭',
+  'play.touch.ccw': '반대로 회전',
+  'play.touch.cw': '회전',
+  'play.touch.drop': '드롭',
   'play.help': '← → 이동 · ↓ 소프트 드롭 · Space 하드 드롭 · ↑/X 회전 · Z 반대 회전 · C 홀드 · M 음소거 · R 다시 시작',
 };

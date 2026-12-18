@@ -6,12 +6,16 @@ import { DEFAULT_HANDLING, type GameKey, type Handling } from '../settings/handl
  * keyDown/keyUp with a timestamp (ms, any monotonic clock); the game loop calls poll(now) every frame and gets the
  * engine actions due up to `now`. Nothing here touches the network or the DOM.
  *
- * Left/right: the press moves one cell at once; after dasMs the piece repeats every arrMs (arrMs 0 = to the wall).
+ * Touch buttons call keyDown/keyUp with touchCode(key). Left/right: the press moves one cell at once; after dasMs the piece repeats every arrMs (arrMs 0 = to the wall).
  * Holding both, the most recent press wins; releasing it hands control back to the other direction, whose DAS stays
  * charged. Soft drop is held state. Rotations, hold and hard drop fire once per press (key repeat is ignored).
  */
 
 type Dir = 'left' | 'right';
+
+export const GAME_KEYS: GameKey[] = ['left', 'right', 'softDrop', 'hardDrop', 'cw', 'ccw', 'hold'];
+/** The code an on-screen button sends for a game key (never a real KeyboardEvent.code, so remapping cannot clash). */
+export const touchCode = (key: GameKey): string => `touch:${key}`;
 
 /** Never emit more repeats than this in one poll (a long stall just walks the piece to the wall). */
 const MAX_REPEATS_PER_POLL = 12;
@@ -39,6 +43,8 @@ export class InputHandler {
     this.handling = h;
     this.codeToKey.clear();
     for (const [key, codes] of Object.entries(h.keys) as [GameKey, string[]][]) for (const c of codes) this.codeToKey.set(c, key);
+    // The on-screen buttons press the same keys through virtual codes, so touch shares DAS/ARR and the held-key rules.
+    for (const key of GAME_KEYS) this.codeToKey.set(touchCode(key), key);
   }
 
   /** True when this code is one of the game's keys (so the DOM layer can preventDefault). */
@@ -95,6 +101,10 @@ export class InputHandler {
     } else if (key === 'softDrop') {
       if (!this.isKeyHeld('softDrop')) this.soft = false;
     }
+  }
+
+  isHeld(code: string): boolean {
+    return this.held.has(code);
   }
 
   /** Forget everything held (window blur, round end). */

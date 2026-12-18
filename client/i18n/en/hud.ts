@@ -2,6 +2,7 @@
 export const hud = {
   'hud.round': 'Round {n}',
   'hud.suddenDeath': 'Sudden death {n}',
+  'hud.modeCycle': 'Change target mode',
   'hud.target': 'Target',
   'hud.room': 'Room code',
   'hud.ping': '{ms} ms',

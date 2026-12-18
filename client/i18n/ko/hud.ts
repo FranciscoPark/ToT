@@ -4,6 +4,7 @@ import type { hud as en } from '../en/hud.ts';
 export const hud: Record<keyof typeof en, string> = {
   'hud.round': '{n}라운드',
   'hud.suddenDeath': '장기전 {n}단계',
+  'hud.modeCycle': '공격 방식 바꾸기',
   'hud.target': '공격 대상',
   'hud.room': '방 코드',
   'hud.ping': '{ms}ms',

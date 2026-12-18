@@ -11,9 +11,9 @@ import { launchChrome } from './chrome.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SHOTS = fileURLToPath(new URL('../screenshots/', import.meta.url));
 
-/** Start the game server on a free port serving dist/. Returns {url, port, host, close}. */
+/** Start the game server on a free port serving dist/ (or $E2E_DIST). Returns {url, port, host, close}. */
 export async function startApp() {
-  const host = await startHost({ port: 0, distDir: `${ROOT}dist`, log: () => {} });
+  const host = await startHost({ port: 0, distDir: process.env.E2E_DIST ?? `${ROOT}dist`, log: () => {} });
   return { url: `http://localhost:${host.port}`, port: host.port, host, close: () => host.close() };
 }
 

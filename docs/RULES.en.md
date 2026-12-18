@@ -33,6 +33,24 @@ There is one hold slot, usable once per piece.
 
 Key repeat defaults to DAS 167 ms and ARR 33 ms, adjustable in settings (DAS 50-400 ms, ARR 0-100 ms, soft drop 5-40x). With ARR 0 the piece goes straight to the wall. Movement, rotation and hold keys can be remapped in settings; keys 1-5 cannot.
 
+### Touch controls (phones and tablets)
+
+On a touch screen, or in a window narrower than 760 px, on-screen buttons appear under the board (portrait) or beside it (landscape). On a computer with a keyboard and a normal window nothing changes, and you can mix keyboard and touch.
+
+| Button | Action |
+|---|---|
+| Left thumb: ◀ ▶ | Move left / right. Hold to repeat (same DAS/ARR as the keyboard, set on the settings screen) |
+| Left thumb: ▼ | Soft drop (while held) |
+| Right thumb: ↺ ↻ | Rotate counter-clockwise / clockwise |
+| Right thumb: Hold | Hold |
+| Right thumb: Drop (larger, set apart) | Hard drop |
+
+- Hard drop never fires by accident: it fires when you lift your finger while still on the button after a short press (under about half a second). Sliding off the button, a long press or a cancelled touch does nothing. All other buttons act the moment you touch them.
+- Multi-touch works: hold a direction with one thumb and tap rotate, hold or drop with the other.
+- Choosing the target: tap an opponent's miniature board to aim at that player (same as keys 1-5; the host must allow manual targeting). The targeting button in the top bar shows the current mode (Random / Retaliate / Manual) and cycles Random, then Retaliate (only modes the room allows).
+- During a round the page does not scroll, zoom or select text. The screen stays awake when the browser supports it (Wake Lock; some browsers need https, otherwise it is skipped silently). Sound starts after the first touch.
+- If you switch apps or lock the phone, the game reconnects by itself and you continue in the same seat if you are back within the 10 seconds described in "If the connection drops". Rotating the phone loses nothing: in portrait the opponents' boards sit in a row above yours; in landscape they sit in the two top corners and the buttons in the bottom corners.
+
 ## Fall speed
 
 At level 1 a piece falls one row per 1000 ms. It gets faster with level: level 2 is 793 ms, 3 is 618 ms, 4 is 473 ms, 5 is 355 ms, 6 is 262 ms, 8 is 135 ms, 10 is 64 ms. The maximum level is 15.
@@ -76,7 +94,7 @@ Received attacks do not rise at once; they queue. The gauge on the left of the b
 |---|---|
 | Random (default) | A random living opponent for each attack |
 | Retaliate | The player who attacked you last; random if they are out or there is none |
-| Pick | The opponent you chose with keys 1-5 (opponents other than you, in seat order); random if they are out |
+| Pick | The opponent you chose with keys 1-5 (opponents other than you, in seat order) or, on touch, by tapping their board; random if they are out |
 
 The host chooses which modes are allowed (all three by default). Each player picks among the allowed ones. With two players alive, you always attack each other. The opponent you target has a thick outline on their board, and opponents targeting you show a small arrow.
 

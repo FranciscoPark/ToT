@@ -110,3 +110,53 @@
 
 /* Pressed = sound is on; the icon shows the state, the label is constant. */
 .play-mute[aria-pressed="false"] { opacity: 0.5; text-decoration: line-through; }
+
+/*
+ * Phones and narrow windows (same query as client/play/touchUi.ts; PlayField.tsx sizes the cell from the width too):
+ * hold on the left, next on the right, the meter on the board's left edge, all in view. The mute button becomes an
+ * icon under the hold slot, away from the meter's number.
+ */
+@media (pointer: coarse), (max-width: 760px) {
+  .playfield {
+    min-height: 0;
+    gap: calc(var(--pf-cell, 20px) * 0.55 + var(--space-xs));
+    padding: var(--space-3xs) 0 0;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .playfield-board {
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: calc(var(--pf-cell, 20px) * 10);
+    max-width: none;
+    overflow: visible;
+  }
+  .playfield-side {
+    gap: var(--space-2xs);
+  }
+  .playfield-label {
+    font-size: var(--text-xs);
+  }
+  .play-mute {
+    margin-top: var(--space-xs);
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+    justify-content: center;
+    padding: 0;
+  }
+  .play-mute span {
+    display: none;
+  }
+  .play-out,
+  .play-over {
+    inset: calc(var(--cell, 20px) * 2) calc(var(--space-sm) * -1) 0;
+  }
+  .play-over-actions button {
+    min-height: var(--touch-min);
+    padding-inline: var(--space-md);
+  }
+  .practice-screen {
+    height: 100dvh;
+    padding: var(--safe-top) 0 0;
+  }
+}
