@@ -145,7 +145,10 @@ export class Room {
   private round: Round | null = null;
   private lastResult: ServerMsgOf<'roundEnd'> | null = null;
   private lastMatch: ServerMsgOf<'matchEnd'> | null = null;
+  /** Round id, room-wide and never reset (start/roundEnd/resume/garbage key on it). */
   private roundNo = 0;
+  /** Round of the current match, for display (RoomView.matchRound): 1 again at every new match. */
+  private matchRound = 0;
   private phaseEndsAt: number | null = null;
   private nextOrder = 0;
   private phaseTimer: unknown = null;
@@ -189,7 +192,7 @@ export class Room {
         manualTarget: m.manualTarget,
       }));
     const spectators = ms.filter((m) => m.seat === null).sort((a, b) => a.order - b.order).map((m) => ({ id: m.s.id, name: m.name, connected: m.connected }));
-    return { code: this.code, phase: this.phase, hostId: this.hostId, settings: this.settings, players, spectators, round: this.roundNo, phaseEndsAt: this.phaseEndsAt };
+    return { code: this.code, phase: this.phase, hostId: this.hostId, settings: this.settings, players, spectators, round: this.roundNo, matchRound: this.matchRound, phaseEndsAt: this.phaseEndsAt };
   }
 
   snapshot(): RoundSnapshot | null {
@@ -536,6 +539,7 @@ export class Room {
 
   private newMatch(players: Member[]) {
     this.stats.matches++;
+    this.matchRound = 0;
     for (const m of this.members.values()) {
       m.wins = 0;
       m.rematch = false;
@@ -570,6 +574,7 @@ export class Room {
     }
     const now = this.env.clock.now();
     this.roundNo++;
+    this.matchRound++;
     this.stats.rounds++;
     const ids = players.map((m) => m.s.id);
     this.round = {

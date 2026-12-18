@@ -198,7 +198,8 @@ export function topBarOf(s: TopState, elapsed: number): TopBarVM {
   const canPick = !!me && !isSpectator(s) && allowed.length > 1 && !iAmOut(s);
   return {
     code: s.room?.code ?? '',
-    round: s.room?.round ?? 0,
+    // The round of this match (room.round is an id that counts on across matches).
+    round: s.room?.matchRound ?? s.room?.round ?? 0,
     clock: formatClock(elapsed),
     stage: stageFor(s.room?.phase, elapsed),
     modes: canPick ? allowed : [],

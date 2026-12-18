@@ -3,7 +3,8 @@ import { DEFAULT_HANDLING, loadHandling, saveHandling } from '../../settings/han
 import { clampSound, DEFAULT_SOUND, effectiveVolume, loadSound, saveSound } from '../../settings/sound.ts';
 import { bindKey, clampHandling, isReservedKey, keyLabel, MAX_KEYS_PER_ACTION, RANGES, resetHandling, resetKeys, setNumber, unbindKey } from '../handlingForm.ts';
 import { loadName, saveName } from '../prefs.ts';
-import { addRound, type Tally } from '../tally.ts';
+import type { ServerMsg } from '../../../shared/index.ts';
+import { addRound, getTally, resetTally, tallyOn, type Tally } from '../tally.ts';
 
 function memoryStorage(): Storage {
   const m = new Map<string, string>();
@@ -145,5 +146,38 @@ describe('match tally', () => {
     t = addRound(t, [{ player: 'a', place: 1, sent: 5, survivedMs: 1 }, { player: 'b', place: 2, sent: 2, survivedMs: 1 }]);
     t = addRound(t, [{ player: 'a', place: 2, sent: 1, survivedMs: 1 }, { player: 'b', place: 1, sent: 7, survivedMs: 1 }]);
     expect(t).toEqual({ sent: { a: 6, b: 9 }, places: { a: [1, 2], b: [2, 1] }, rounds: 2 });
+  });
+
+  it('a rematch without a lobby pass starts a fresh tally that keeps every round of the new match', () => {
+    const handlers = new Map<string, ((m: ServerMsg) => void)[]>();
+    const conn = { on: (t: string, fn: (m: ServerMsg) => void) => (handlers.set(t, [...(handlers.get(t) ?? []), fn]), () => {}) };
+    const emit = (m: ServerMsg) => handlers.get(m.t)?.forEach((fn) => fn(m));
+    const start = (round: number): ServerMsg => ({ t: 'start', round, seed: 1, startAt: 0, players: ['a', 'b'], settings: {} as never });
+    const end = (round: number, aSent: number, bSent: number): ServerMsg => ({
+      t: 'roundEnd',
+      round,
+      winner: 'a',
+      standings: [{ player: 'a', place: 1, sent: aSent, survivedMs: 1 }, { player: 'b', place: 2, sent: bSent, survivedMs: 1 }],
+      wins: {},
+      matchOver: false,
+      nextAt: null,
+    });
+    resetTally();
+    tallyOn(conn as never);
+    emit(start(1));
+    emit(end(1, 4, 1));
+    emit(start(2));
+    emit(end(2, 3, 2));
+    emit({ t: 'matchEnd', winner: 'a', wins: {} });
+    expect(getTally().sent).toEqual({ a: 7, b: 3 });
+    // Rematch: matchEnd -> start, no lobby room message. Round ids carry on (3, 4).
+    emit(start(3));
+    expect(getTally().rounds).toBe(0);
+    emit(end(3, 2, 5));
+    emit(end(3, 2, 5)); // the same result again (resent after a reconnect) counts once
+    emit(start(4));
+    emit(end(4, 1, 1));
+    expect(getTally()).toEqual({ sent: { a: 3, b: 6 }, places: { a: [1, 1], b: [2, 2] }, rounds: 2 });
+    resetTally();
   });
 });

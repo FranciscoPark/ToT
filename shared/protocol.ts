@@ -70,8 +70,12 @@ export interface RoomView {
   settings: RoomSettings;
   players: PlayerView[];
   spectators: SpectatorView[];
-  /** Current or last round number, 0 before the first. */
+  /** Current or last round number, 0 before the first. Counts on across matches: it identifies a round (start,
+   * roundEnd, resume), so it is never reset. Show `matchRound` to players. */
   round: number;
+  /** Which round of the current (or last) match this is, 1 = its first; 0 before the first. For display only.
+   * Optional (added later): a view without it falls back to `round`. */
+  matchRound?: number;
   /** Server clock (epoch ms) at which the current phase ends, when it has a fixed end (countdown, roundEnd). */
   phaseEndsAt: number | null;
 }
