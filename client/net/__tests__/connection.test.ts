@@ -19,6 +19,7 @@ import {
   type Transport,
 } from '../../../shared/index.ts';
 import { type ConnState, Connection } from '../connection.ts';
+import { PENDING_LEAVE_MS } from '../leaveCourier.ts';
 
 /*
  * The client Connection against a real Hub and the stub rooms, over memory links on fake time. Every connect()
@@ -137,8 +138,15 @@ function setup(faults?: () => LinkFaults) {
 
 function client(net: ReturnType<typeof network>, clock: Clock, storage = fakeStorage()) {
   let link: MemoryLink | null = null;
+  /** This page is gone (closed tab, or reloaded): its sockets never reach the server any more. */
+  let dead = false;
   const conn = new Connection({
     connect: () => {
+      if (dead) {
+        const l = createMemoryLink({}, clock);
+        clock.setTimeout(() => l.cut(), 1);
+        return l.a;
+      }
       const t = net.connect();
       link = net.current;
       return t;
@@ -165,6 +173,10 @@ function client(net: ReturnType<typeof network>, clock: Clock, storage = fakeSto
     storage,
     lastRoom,
     welcomes,
+    kill() {
+      dead = true;
+      link?.cut();
+    },
     /** This client's current link. */
     get link() {
       return link;
@@ -767,4 +779,181 @@ describe('Connection', () => {
       expect(hub.sessionCount).toBe(6);
     });
   }
+});
+describe('Connection: leave while offline', () => {
+  /** Ann hosts, Bob joins; Bob's network then goes down (his socket cut, new ones refused). */
+  function twoInRoomBobOffline() {
+    const env = setup();
+    const { clock, net } = env;
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const code = a.lastRoom()!.code;
+    const b = client(net, clock);
+    b.conn.join(code, 'Bob');
+    clock.advance(100);
+    const bobId = b.welcomes()[0].you;
+    net.down = true;
+    b.link!.cut();
+    clock.advance(50);
+    expect(b.conn.state.status).toBe('reconnecting');
+    return { ...env, a, b, code, bobId };
+  }
+  const names = (c: ReturnType<typeof client>) => c.lastRoom()!.players.map((p) => p.name).sort();
+  const leavesOf = (handled: Map<string, ClientMsg[]>, id: string) => (handled.get(id) ?? []).filter((m) => m.t === 'leave').length;
+
+  it('delivered when the link returns: the seat and name are free at once, and nothing reaches the app', () => {
+    const { clock, net, hub, handled, a, b, code, bobId } = twoInRoomBobOffline();
+    const gotBefore = b.got.length;
+    const statesBefore = b.states.length;
+    b.conn.leave();
+    expect(b.conn.state.status).toBe('idle');
+    expect(b.conn.savedSession).toBeNull();
+    expect(b.conn.pendingLeaves).toEqual([{ code, name: 'Bob' }]);
+    expect(b.storage.map.has('tot.leaves')).toBe(true);
+    clock.advance(RECONNECT_GRACE_MS + 5000);
+    expect(names(a)).toEqual(['Ann', 'Bob']);
+    const n = net.connectAt.length;
+    clock.advance(5000);
+    expect(net.connectAt.length).toBeGreaterThan(n);
+
+    net.down = false;
+    clock.advance(2500);
+    expect(names(a)).toEqual(['Ann']);
+    expect(leavesOf(handled, bobId)).toBe(1);
+    expect(hub.sessionCount).toBe(1);
+    expect(b.conn.pendingLeaves).toEqual([]);
+    expect(b.storage.map.has('tot.leaves')).toBe(false);
+    expect(b.got.length).toBe(gotBefore);
+    expect(b.states.slice(statesBefore).map((s) => s.status)).toEqual(['idle']);
+    const m = net.connectAt.length;
+    clock.advance(30_000);
+    expect(net.connectAt.length).toBe(m);
+    const c = client(net, clock);
+    c.conn.join(code, 'Bob');
+    clock.advance(200);
+    expect(c.conn.state.status).toBe('connected');
+    expect(names(a)).toEqual(['Ann', 'Bob']);
+  });
+
+  it('delivered on the next page load (a new Connection with the same storage)', () => {
+    const { clock, net, a, b } = twoInRoomBobOffline();
+    b.conn.leave();
+    b.kill(); // the tab is reloaded (or closed) before the network is back
+    clock.advance(3000);
+    net.down = false;
+    clock.advance(3000);
+    expect(names(a)).toEqual(['Ann', 'Bob']); // the old page is gone, nobody delivered it yet
+    const b2 = client(net, clock, b.storage);
+    expect(b2.conn.savedSession).toBeNull();
+    clock.advance(200);
+    expect(names(a)).toEqual(['Ann']);
+    expect(b2.storage.map.has('tot.leaves')).toBe(false);
+    expect(b2.got).toEqual([]);
+    expect(b2.conn.state.status).toBe('idle');
+  });
+
+  it('a link that looks open but carries nothing: no ack within a second, then the courier delivers the leave', () => {
+    const { clock, net, handled } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const code = a.lastRoom()!.code;
+    const b = client(net, clock);
+    b.conn.join(code, 'Bob');
+    clock.advance(100);
+    const bobId = b.welcomes()[0].you;
+    (b.link!.a as { send: (d: string) => void }).send = () => {};
+    b.conn.leave();
+    clock.advance(500);
+    expect(names(a)).toEqual(['Ann', 'Bob']);
+    expect(b.storage.map.has('tot.leaves')).toBe(false);
+    clock.advance(3000);
+    expect(names(a)).toEqual(['Ann']);
+    expect(leavesOf(handled, bobId)).toBe(1);
+    expect(b.storage.map.has('tot.leaves')).toBe(false);
+  });
+
+  it('a leave on a live link is acked there: no courier socket', () => {
+    const { clock, net, handled } = setup();
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const id = a.welcomes()[0].you;
+    const n = net.connectAt.length;
+    a.conn.leave();
+    clock.advance(5000);
+    expect(net.connectAt.length).toBe(n);
+    expect(leavesOf(handled, id)).toBe(1);
+    expect(a.storage.map.has('tot.leaves')).toBe(false);
+  });
+
+  it('a new join meanwhile is its own session: the old seat is still given up, the new one stays', () => {
+    const { clock, net, hub, a, b, code } = twoInRoomBobOffline();
+    b.conn.leave();
+    clock.advance(1000);
+    net.down = false;
+    b.conn.join(code, 'Bobby');
+    clock.advance(3000);
+    expect(b.conn.state.status).toBe('connected');
+    expect(names(a)).toEqual(['Ann', 'Bobby']);
+    expect(b.welcomes()).toHaveLength(2); // the first join, then Bobby: none from the courier
+    expect(b.welcomes()[1]).toMatchObject({ resumed: false });
+    expect(hub.sessionCount).toBe(2);
+    expect(b.storage.map.has('tot.leaves')).toBe(false);
+    clock.advance(10_000);
+    expect(b.conn.state.status).toBe('connected');
+  });
+
+  for (const code of ['badToken', 'roomNotFound', 'badVersion', 'replaced'] as const) {
+    it(`given up cleanly on ${code}: storage cleared, no more sockets, nothing reaches the app`, () => {
+      const clock = fakeClock();
+      const storage = fakeStorage();
+      storage.setItem('tot.leaves', JSON.stringify([{ code: 'ABCD', token: 'tok', name: 'Bob', at: clock.now() }]));
+      let sockets = 0;
+      const heard: unknown[] = [];
+      const conn = new Connection({
+        clock,
+        storage,
+        connect: () => {
+          sockets++;
+          const l = createMemoryLink({ latencyMs: 5 }, clock);
+          l.b.onMessage((d) => {
+            heard.push(JSON.parse(d).m);
+            l.b.send(JSON.stringify({ m: { t: 'error', code } }));
+          });
+          return l.a;
+        },
+      });
+      const got: ServerMsg[] = [];
+      conn.onAny((m) => got.push(m));
+      clock.advance(100);
+      expect(heard).toEqual([expect.objectContaining({ t: 'join', code: 'ABCD', name: 'Bob', token: 'tok', fresh: true, ack: 0 })]);
+      expect(storage.map.has('tot.leaves')).toBe(false);
+      expect(conn.pendingLeaves).toEqual([]);
+      clock.advance(60_000);
+      expect(sockets).toBe(1);
+      expect(got).toEqual([]);
+      expect(conn.state.status).toBe('idle');
+    });
+  }
+
+  it(`expires ${PENDING_LEAVE_MS / 60_000} minutes after the press: storage cleared, no more sockets`, () => {
+    const { clock, net, b } = twoInRoomBobOffline();
+    b.conn.leave();
+    clock.advance(PENDING_LEAVE_MS - 5000);
+    expect(b.storage.map.has('tot.leaves')).toBe(true);
+    clock.advance(10_000);
+    expect(b.storage.map.has('tot.leaves')).toBe(false);
+    const n = net.connectAt.length;
+    clock.advance(60_000);
+    expect(net.connectAt.length).toBe(n);
+    const storage = fakeStorage();
+    storage.setItem('tot.leaves', JSON.stringify([{ code: 'ABCD', token: 'tok', name: 'Bob', at: clock.now() - PENDING_LEAVE_MS }]));
+    const m = net.connectAt.length;
+    client(net, clock, storage);
+    clock.advance(100);
+    expect(net.connectAt.length).toBe(m);
+    expect(storage.map.has('tot.leaves')).toBe(false);
+  });
 });
