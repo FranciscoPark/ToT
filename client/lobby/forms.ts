@@ -68,6 +68,20 @@ export function missingReady(room: RoomView): number {
   return Math.max(0, MIN_PLAYERS_TO_START - readyPlayers(room).length);
 }
 
+/** Players who asked for a rematch and are still connected: the server's `start` counts exactly these. */
+export function rematchAsked(room: RoomView): number {
+  return room.players.filter((p) => p.ready && p.connected).length;
+}
+
+/**
+ * Players the host's "start now" will bring along: those who asked and are connected, plus the host who is seated
+ * (pressing it counts as the host's own rematch).
+ */
+export function startNowCount(room: RoomView, meId: string | undefined): number {
+  const me = room.players.find((p) => p.id === meId);
+  return rematchAsked(room) + (me && !(me.ready && me.connected) && me.connected ? 1 : 0);
+}
+
 /** Seated players who are not ready: they sit out the whole match as watchers once the host starts. */
 export function watcherCount(room: RoomView): number {
   return room.players.length - readyPlayers(room).length;

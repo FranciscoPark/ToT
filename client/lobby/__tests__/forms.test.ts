@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, NO_HANDICAP, type PlayerView, type RoomView } from '../../../shared/index.ts';
-import { canStart, handicapLabel, matchMinutes, checkCode, checkName, errorField, missingReady, readyHintKey, startHint, watcherCount, normalizeCode, seatSlots, toggleTargeting } from '../forms.ts';
+import { canStart, handicapLabel, matchMinutes, checkCode, checkName, errorField, missingReady, rematchAsked, startNowCount, readyHintKey, startHint, watcherCount, normalizeCode, seatSlots, toggleTargeting } from '../forms.ts';
 
 const player = (id: string, seat: number, ready: boolean): PlayerView => ({
   id,
@@ -138,5 +138,17 @@ describe('ready hints', () => {
   });
   it('a guest only waits for the host', () => {
     expect(startHint(room(mix), 'c')).toEqual({ key: 'room.waitHost' });
+  });
+});
+
+describe('results: who the host starts with', () => {
+  const off = (id: string, seat: number, ready: boolean): PlayerView => ({ ...player(id, seat, ready), connected: false });
+  it('counts only ready players who are connected', () => {
+    expect(rematchAsked(room([player('a', 0, true), off('b', 1, true), player('c', 2, false)], 'matchEnd'))).toBe(1);
+  });
+  it('start now counts the host who has not asked yet', () => {
+    expect(startNowCount(room([player('a', 0, false), player('b', 1, true)], 'matchEnd'), 'a')).toBe(2);
+    expect(startNowCount(room([player('a', 0, true), player('b', 1, true)], 'matchEnd'), 'a')).toBe(2);
+    expect(startNowCount(room([player('a', 0, false), off('b', 1, true)], 'matchEnd'), 'a')).toBe(1);
   });
 });
