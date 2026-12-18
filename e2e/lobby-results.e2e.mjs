@@ -33,24 +33,25 @@ await test('the countdown names the seconds left and decreases', async () => {
   await screenshot(host.page, 'lobby-results-countdown');
 });
 
-await test('start now is off until two players asked for a rematch; the press shows on every screen', async () => {
+await test('start now is off until two would play; a press shows on every screen', async () => {
   assert((await guest.page.locator('[data-testid="results-start"]').count()) === 0, 'only the host has start');
   assert(await host.page.locator('[data-testid="results-start"]').isDisabled(), 'disabled with nobody asking');
-  await host.page.click('[data-testid="rematch"]');
-  await guest.page.waitForFunction(() => document.querySelectorAll('[data-testid="asked"]').length === 1);
-  assert(await host.page.locator('[data-testid="results-start"]').isDisabled(), 'disabled with one asking');
   await guest.page.click('[data-testid="rematch"]');
-  await host.page.waitForFunction(() => document.querySelectorAll('[data-testid="asked"]').length === 2);
-  assert(!(await host.page.locator('[data-testid="results-start"]').isDisabled()), 'enabled with two asking');
+  await host.page.waitForFunction(() => document.querySelectorAll('[data-testid="asked"]').length === 1);
+  // The host has not pressed "play again": pressing start now counts as their own press, so two will play.
+  assert(!(await host.page.locator('[data-testid="results-start"]').isDisabled()), 'enabled: one asked plus the host');
   await screenshot(host.page, 'lobby-results-asked');
 });
 
-await test('host start now begins a new match without the third player', async () => {
+await test('host start now (without play again) plays the new match, the third player watches', async () => {
   await host.page.click('[data-testid="results-start"]');
   await waitPlaying(host, 20000);
   await waitPlaying(guest, 20000);
   assert((await ds(host, 'pieces')) === '0' && (await ds(host, 'dead')) === 'false', 'fresh board');
+  await host.page.keyboard.press('Space');
+  await host.page.waitForFunction(() => Number(document.querySelector('[data-testid="playfield"]')?.dataset.pieces) > 0, null, { timeout: 5000 });
   assert((await third.page.locator('[data-testid="results"]').count()) === 0, 'Sol left the results screen');
+  assert((await host.page.locator('[data-testid="toast"]').count()) === 0, 'no error toast');
 });
 
 await test('no console or page errors', async () => {

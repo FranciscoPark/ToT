@@ -1,9 +1,11 @@
 import { MIN_PLAYERS_TO_START } from '../../shared/index.ts';
 import { useNow } from '../hud/useNow.ts';
+import { useEffect, useState } from 'react';
 import { navigate } from '../app/router.ts';
-import { useI18n } from '../i18n/index.ts';
+import { errorText, useI18n } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
 import { secondsLeft } from './countdown.ts';
+import { ROOM_TOAST_ERRORS, rematchAsked, startNowCount } from './forms.ts';
 import { rankPlayers } from './rank.ts';
 import { getTally } from './tally.ts';
 import './lobby.css';
@@ -17,7 +19,18 @@ export function ResultsScreen() {
   const room = useStore((s) => s.room);
   const me = useStore((s) => s.me);
   const matchEnd = useStore((s) => s.matchEnd);
+  const lastError = useStore((s) => s.lastError);
   const now = useNow(true, 250);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!lastError || !ROOM_TOAST_ERRORS.includes(lastError.code)) return;
+    setToast(errorText(t, lastError.code));
+    store.clearError();
+    const id = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(id);
+  }, [lastError]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An error that arrives here must not resurface on the waiting room later.
+  useEffect(() => () => store.clearError(), []);
   if (!room || !me) return <main className="lobby results-screen" data-testid="results" />;
 
   const tally = getTally();
@@ -28,7 +41,7 @@ export function ResultsScreen() {
   const winnerId = matchEnd?.winner ?? rows[0]?.id;
   const winner = room.players.find((p) => p.id === winnerId);
   const mine = room.players.find((p) => p.id === me.id);
-  const asked = room.players.filter((p) => p.ready).length;
+  const asked = rematchAsked(room);
   const isHost = room.hostId === me.id;
   const left = secondsLeft(room.phaseEndsAt, now, (ms) => store.conn.toLocal(ms));
   const hasTally = tally.rounds > 0;
@@ -91,8 +104,13 @@ export function ResultsScreen() {
               type="button"
               className="lb-btn"
               data-testid="results-start"
-              disabled={asked < MIN_PLAYERS_TO_START}
-              onClick={() => send({ t: 'start' })}
+              disabled={startNowCount(room, me.id) < MIN_PLAYERS_TO_START}
+              onClick={() => {
+                // Starting now counts as the host's own rematch, or the host would watch their own match.
+                if (!mine.ready) send({ t: 'rematch' });
+                // When the host was the last one to ask, the server starts by itself.
+                if (!room.players.every((p) => p.ready || p.id === me.id)) send({ t: 'start' });
+              }}
             >
               {t('results.startNow')}
             </button>
@@ -109,6 +127,11 @@ export function ResultsScreen() {
             {t('results.leave')}
           </button>
         </div>
+        {toast && (
+          <p className="toast" role="status" data-testid="toast">
+            {toast}
+          </p>
+        )}
         {left !== null && (
           <p className="muted hint" data-testid="results-countdown" data-seconds={left}>
             {t('results.countdown', { n: left })}
