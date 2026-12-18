@@ -83,7 +83,7 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
       return;
     }
     const field = errorField(lastError.code);
-    setShown({ field, code: lastError.code });
+    setShown(lastError.code === 'nameTaken' && lastError.detail === 'held' ? { field, key: 'home.nameHeld' } : { field, code: lastError.code });
     setOfferSpectate(lastError.code === 'roomFull' && !pending?.spectate);
     setPending(null);
     store.clearError();

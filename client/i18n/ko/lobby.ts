@@ -23,6 +23,7 @@ export const lobby: Record<keyof typeof en, string> = {
   'home.seatLost': '연결이 너무 오래 끊겨서 {code} 방의 내 자리가 사라졌어요.',
   'home.rejoin': '새 플레이어로 다시 입장',
   'home.toHome': '홈으로',
+  'home.nameHeld': '이 닉네임은 연결이 끊긴 사람의 자리로 남아 있어요. 나라면 닫은 탭을 다시 열고(Ctrl+Shift+T, Mac은 Cmd+Shift+T), 아니면 다른 닉네임을 쓰세요.',
   'home.sessionExpired': '그 방의 내 자리가 만료되었어요.',
   'home.lost': '서버에 닿지 않아요. 주소를 확인하고 다시 해 보세요.',
   'home.nameHelp': '{max}자 이내. 방 사람들에게 보입니다.',

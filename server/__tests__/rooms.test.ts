@@ -54,6 +54,8 @@ describe('rooms: lobby', () => {
     dup.conn.join(code, 'p1');
     srv.clock.advance(50);
     expect(dup.of('error').map((e) => e.code)).toEqual(['nameTaken']);
+    // The member is connected: nothing says the seat is held.
+    expect(dup.of('error')[0].detail).toBeUndefined();
     const nf = new Bot(srv.hub, srv.clock, 'X');
     nf.conn.join('ZZZZ', 'X');
     srv.clock.advance(50);
@@ -385,6 +387,8 @@ describe('rooms: connections', () => {
     dup.conn.join(code, 'P1');
     srv.clock.advance(50);
     expect(dup.of('error').map((e) => e.code)).toEqual(['nameTaken']);
+    // ...and the refusal says it is held for a disconnected player, so the UI can explain.
+    expect(dup.of('error')[0].detail).toBe('held');
     // The client never gave up: back online, same seat, watching the current round.
     expect(b.conn.state.status).toBe('reconnecting');
     b.goOnline();
@@ -515,6 +519,10 @@ describe('rooms: connections', () => {
     srv.clock.advance(RECONNECT_GRACE_MS + 2000);
     expect(bots[1].room!.hostId).toBe(bots[1].id);
     expect(bots[1].room!.players.map((p) => p.name)).toEqual(['P0', 'P1']);
+    const held = new Bot(srv.hub, srv.clock, 'p0');
+    held.conn.join(code, 'p0');
+    srv.clock.advance(50);
+    expect(held.of('error')).toMatchObject([{ code: 'nameTaken', detail: 'held' }]);
     srv.clock.advance(LOBBY_SEAT_HOLD_MS);
     expect(bots[1].room!.players.map((p) => p.name)).toEqual(['P1']);
     const again = new Bot(srv.hub, srv.clock, 'P0');

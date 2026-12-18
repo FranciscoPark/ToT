@@ -221,6 +221,13 @@ export class Room {
     return false;
   }
 
+  /** The name clashes with a member whose link is down: the seat is being held for them. */
+  nameHeld(name: string): boolean {
+    const key = name.toLocaleLowerCase();
+    for (const m of this.members.values()) if (m.name.toLocaleLowerCase() === key && !m.connected) return true;
+    return false;
+  }
+
   get connectedCount(): number {
     let n = 0;
     for (const m of this.members.values()) if (m.connected) n++;
