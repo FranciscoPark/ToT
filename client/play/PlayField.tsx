@@ -276,14 +276,25 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     };
 
+    // A key aimed at a button of the game-over dialog belongs to that button (Enter activates it; Space stays the hard drop and is not let through).
+    const inDialog = (e: KeyboardEvent) => !!(e.target as HTMLElement | null)?.closest?.('.play-over');
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Enter' && inDialog(e)) return;
       unlockAudio();
       if (e.code === 'KeyM' && !e.repeat) {
         setMuted(!isMuted());
         return;
       }
-      if (mode === 'practice' && finished && !e.repeat && (e.code === 'KeyR' || e.code === 'Enter')) {
+      if (mode === 'practice' && e.code === 'Escape') {
+        e.preventDefault();
+        navigate({ name: 'home' });
+        return;
+      }
+      // R restarts at any time in practice; Enter only on the game-over panel.
+      const restartKey = (e.code === 'KeyR' && !input.handles('KeyR')) || (finished && e.code === 'Enter');
+      if (mode === 'practice' && restartKey && !e.repeat) {
         e.preventDefault();
         setOver(null);
         setRunId((n) => n + 1);
