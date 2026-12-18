@@ -128,7 +128,7 @@
 }
 
 /*
- * ---------- Phones and narrow windows (decision 27) ----------
+ * ---------- Phones and narrow windows (decision 28) ----------
  * Same media query as client/play/touchUi.ts. A PC window at 1280 x 720 never matches, so none of this applies there.
  * The own board stays the biggest thing: the opponents shrink to a strip (portrait) or the two top corners
  * (landscape), the thumb pads sit under (portrait) or in the bottom corners (landscape). Hold and next stay on the

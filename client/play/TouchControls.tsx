@@ -6,7 +6,7 @@ import { touchBus } from './touchBus.ts';
 import './touch.css';
 
 /*
- * On-screen buttons for phones (decision 27 in decision_needed.md). Two thumb groups: left = move and soft drop,
+ * On-screen buttons for phones (decision 28 in decision_needed.md). Two thumb groups: left = move and soft drop,
  * right = rotate, hold and hard drop. Every button feeds the same InputHandler the keyboard feeds (through touchBus),
  * so DAS/ARR, held keys and the one-shot actions behave exactly as on a PC.
  *
