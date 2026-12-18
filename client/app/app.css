@@ -20,6 +20,9 @@ body {
   overflow-x: clip;
 }
 html {
+  /* No double-tap zoom and no grey tap flash on touch screens; taps still click. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   scrollbar-color: var(--field-edge) var(--bg);
 }
 body {
@@ -133,4 +136,18 @@ svg {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/*
+ * While a round is on screen (html.play-lock, set by client/play/touchUi.ts): the page cannot scroll, pull to refresh,
+ * zoom or select text. Only touch screens get the class, so a PC window is untouched.
+ */
+html.play-lock,
+html.play-lock body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }

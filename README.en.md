@@ -81,6 +81,14 @@ Bots join the room, ready up by themselves, play, and even press "play again". P
 
 A dropped connection does not end the game. The screen shows a reconnecting notice and reconnects by itself. If you return within 10 seconds you continue in the same seat on the same board. Reloading the page returns you to the same room and seat. After 10 seconds you are out for that round and rejoin from the next round.
 
+## Playing from a phone on the same Wi-Fi
+
+1. The host runs `npm run host` on a computer.
+2. Friends open the printed `Same Wi-Fi` address (`http://192.168.x.x:5173`) in their phone browser, or open the invite link.
+3. The phone and the computer must be on the same Wi-Fi, with no VPN, and the computer's firewall must allow the port. Some guest or office Wi-Fi isolates devices.
+4. Plain http is fine. Wake Lock (keeping the screen on) may need https in some browsers; if so it is skipped silently and nothing breaks. Adding the page to the home screen is not required.
+5. Touch buttons appear automatically on phones, tablets and narrow windows. Landscape gives a wider view of the opponents, portrait a taller own board. The controls are in **How to play** on the home screen.
+
 ## Troubleshooting
 
 **The firewall asks on first start.** It is normal for the operating system to ask whether node may accept incoming connections. Friends can only join if you **allow** it.

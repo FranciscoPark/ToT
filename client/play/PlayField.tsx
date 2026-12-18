@@ -4,10 +4,12 @@ import { navigate } from '../app/router.ts';
 import { useI18n } from '../i18n/index.ts';
 import { loadHandling, TARGET_KEYS } from '../settings/handling.ts';
 import { send, store, useStore } from '../store/store.ts';
-import { InputHandler } from './input.ts';
+import { GAME_KEYS, InputHandler, touchCode } from './input.ts';
 import { PlayLoop } from './loop.ts';
 import { DRAWN_ROWS, drawBoard, drawSlot, type Effect, readPalette, rowsCompletedBy } from './render.ts';
 import { isMuted, playSound, refreshSoundPrefs, setMuted, soundsFor, subscribeMuted, unlockAudio } from './sound.ts';
+import { setTouchSink } from './touchBus.ts';
+import { isTouchUi } from './touchUi.ts';
 import './play.css';
 
 export interface PlayFieldProps {
@@ -23,6 +25,10 @@ interface PracticeStats {
   ms: number;
 }
 
+/** Touch layout: the hold/next slots are drawn a little smaller so the board can be wider; the gap beside the meter. */
+const MINI_SCALE = 0.7;
+const MINI_SCALE_TOUCH = 0.6;
+const TOUCH_GAP_PX = 8;
 const EFFECT_MS = { clear: 380, lock: 160 };
 
 /**
@@ -68,6 +74,8 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
 
     // Time base: perf-clock instant of elapsed = 0.
     let startPerf: number;
+    /** Versus: the perf-clock instant the round's server start maps to, from the wall clock now. */
+    let anchorNow: (() => number) | null = null;
     let seed: number;
     let tspinBonus = false;
     let restore: ConstructorParameters<typeof PlayLoop>[0]['restore'];
@@ -80,7 +88,8 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       const r = s0.round!;
       seed = r.seed;
       tspinBonus = r.settings.tspinBonus;
-      startPerf = performance.now() + (store.conn.toLocal(r.startAt) - Date.now());
+      anchorNow = () => performance.now() + (store.conn.toLocal(r.startAt) - Date.now());
+      startPerf = anchorNow();
       if (r.resumed && s0.ownBoard) {
         const ob = s0.ownBoard;
         const cells = decodeBoard(ob.cells);
@@ -138,17 +147,27 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     let lastBoardPieces = -1;
     let raf = 0;
 
+    let touch = isTouchUi();
+    const miniOf = (c: number) => Math.max(8, Math.round(c * (touch ? MINI_SCALE_TOUCH : MINI_SCALE)));
     const sizeCanvases = () => {
+      touch = isTouchUi();
       const area = areaRef.current!;
       const w = area.clientWidth;
       const h = area.clientHeight;
-      const c = Math.max(8, Math.floor(Math.min(h / DRAWN_ROWS, w / COLS)));
+      let c = Math.max(8, Math.floor(Math.min(h / DRAWN_ROWS, w / COLS)));
+      if (touch) {
+        // Phones: the board, a hold and a next column (4 minis each) and the gaps (one holds the meter) share the width.
+        // The area's own width follows the cell in CSS there, so only the root's width and the height decide.
+        const fit = (root.clientWidth - 2 * parseFloat(getComputedStyle(root).paddingLeft || '0') - 2 * TOUCH_GAP_PX) / (COLS + 8 * MINI_SCALE_TOUCH + 1.1);
+        c = Math.max(8, Math.floor(Math.min(h / DRAWN_ROWS, fit)));
+      }
       if (c === cell && dpr === (window.devicePixelRatio || 1)) return;
       cell = c;
       dpr = window.devicePixelRatio || 1;
       frameRef.current!.style.width = `${cell * COLS}px`;
       frameRef.current!.style.height = `${cell * DRAWN_ROWS}px`;
       frameRef.current!.style.setProperty('--cell', `${cell}px`);
+      root.style.setProperty('--pf-cell', `${cell}px`);
       const setup = (cv: HTMLCanvasElement, ctx: CanvasRenderingContext2D, cw: number, ch: number) => {
         cv.width = Math.round(cw * dpr);
         cv.height = Math.round(ch * dpr);
@@ -157,7 +176,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       };
       setup(boardCanvas, board, cell * COLS, cell * DRAWN_ROWS);
-      const mini = Math.max(8, Math.round(cell * 0.7));
+      const mini = miniOf(cell);
       root.style.setProperty('--mini', `${mini}px`);
       setup(holdCanvas, hold, mini * 4, mini * 3);
       setup(nextCanvas, next, mini * 4, mini * 3 * NEXT_COUNT);
@@ -171,7 +190,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       const key = `${g.hold}${g.holdUsed}${g.queue.slice(0, NEXT_COUNT).join('')}`;
       if (key !== lastNextKey) {
         lastNextKey = key;
-        const mini = Math.max(8, Math.round(cell * 0.7));
+        const mini = miniOf(cell);
         drawSlot(hold, g.hold, mini, 4, 3, pal, g.holdUsed);
         next.clearRect(0, 0, mini * 4, mini * 3 * NEXT_COUNT);
         g.queue.slice(0, NEXT_COUNT).forEach((k, i) => {
@@ -264,11 +283,11 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       if (!input.handles(e.code)) return;
       e.preventDefault();
       if (!inRound || finished) return;
-      input.keyDown(e.code, performance.now());
+      input.keyDown(e.code, performance.now() - startPerf);
       step(true); // apply now, not at the next frame
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      input.keyUp(e.code, performance.now());
+      input.keyUp(e.code, performance.now() - startPerf);
       if (input.handles(e.code)) {
         e.preventDefault();
         if (inRound && !finished) step(true);
@@ -286,8 +305,33 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       if (target) send({ t: 'target', mode: 'manual', player: target });
     };
 
+    // The on-screen buttons (TouchControls) press the same keys through the same input handler.
+    setTouchSink({
+      press(key) {
+        unlockAudio();
+        if (!inRound || finished) return;
+        input.keyDown(touchCode(key), performance.now() - startPerf);
+        step(true);
+      },
+      release(key) {
+        if (!input.isHeld(touchCode(key))) return;
+        input.keyUp(touchCode(key), performance.now() - startPerf);
+        if (inRound && !finished) step(true);
+      },
+      releaseAll() {
+        for (const key of GAME_KEYS) if (input.isHeld(touchCode(key))) input.keyUp(touchCode(key), performance.now() - startPerf);
+      },
+    });
+
     // A hidden tab gets no animation frames: keep stepping on a slow timer so locks and boards still go out, and
     // the loop catches up fully on the first frame after the tab returns.
+    // Some phones stop performance.now() while the screen is off. Coming back, line the round clock up with the wall
+    // clock again (forward only), and the loop catches up on its next frame as it always does.
+    const onVisible = () => {
+      if (document.hidden || !anchorNow) return;
+      startPerf = Math.min(startPerf, anchorNow());
+    };
+    document.addEventListener('visibilitychange', onVisible);
     const timer = window.setInterval(() => document.hidden && step(false), 250);
     const ro = new ResizeObserver(() => {
       sizeCanvases();
@@ -312,6 +356,8 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisible);
+      setTouchSink(null);
       if (mode === 'versus') store.setLocal({ pending: 0, dead: false });
     };
   }, [runKey, mode]);

@@ -118,3 +118,45 @@
   .gm[data-danger='true'] .gm-n { animation: none; }
   .opp-hit, .opp[data-hit='true'] .opp-arrow { animation: none; opacity: 1; }
 }
+
+/*
+ * ---------- Phones and narrow windows (same query as client/play/touchUi.ts) ----------
+ * Opponent cards become tap targets for aiming (the keyboard's 1-5): at least 44 px, no key hint. The top bar keeps one
+ * line. Result cards fit a 360 px screen and scroll inside themselves rather than the page.
+ */
+.mode-cycle { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-sm); border: var(--rule) solid var(--line); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--text); background: var(--surface-2); cursor: pointer; white-space: nowrap; }
+.mode-cycle:active { background: var(--surface); border-color: var(--accent); }
+.mode-cycle:focus-visible { outline: var(--target-width) solid var(--focus); outline-offset: var(--edge); }
+@media (pointer: coarse), (max-width: 760px) {
+  .top-bar { flex-wrap: nowrap; font-size: var(--text-sm); }
+  .top-bar > div { gap: var(--space-xs); flex: none; }
+  .top-bar .top-right { margin-left: auto; }
+  .top-bar .hud-code, .top-bar [data-testid='clock'] { font-size: var(--text-md); }
+  .top-bar:has([data-testid='stage']) .hud-code { display: none; }
+  .opp { min-height: var(--touch-min); touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  .opp-key { display: none; }
+  .opp-head { justify-content: center; }
+  .opp-name { font-size: var(--text-xs); text-align: center; }
+  .opp-wins { font-size: var(--text-xs); }
+  .opp-out-place { font-size: var(--text-md); }
+  .opp-pending { font-size: var(--text-xs); }
+  .hud-overlay { padding: var(--safe-top) calc(var(--space-md) + var(--safe-right)) var(--safe-bottom) calc(var(--space-md) + var(--safe-left)); }
+  .hud-card { min-width: 0; width: min(26rem, 100%); max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-md)); overflow-y: auto; padding: var(--space-md); }
+  .hud-card h2 { font-size: var(--text-xl); margin-bottom: var(--space-sm); }
+  .hud-card-match h2 { font-size: var(--text-2xl); }
+  .ranking th, .ranking td { padding: var(--space-3xs) var(--space-xs); }
+  .game-screen > .watch-view { grid-area: 2 / 1 / -1 / -1; }
+  .game-screen .watch-view { grid-template-columns: repeat(min(calc(var(--n, 2) + 1), 3), minmax(0, 1fr)); gap: var(--space-xs); align-content: start; --spec-w: min(calc(100cqw / 3 - var(--space-md)), calc((100cqh - 14rem) / 4)); }
+  .game-screen:has(.watch-view) .opponent-rail { display: none; }
+  .own-card { grid-column: auto; }
+  .own-card .spec-head, .own-card .own-card-board { width: calc(var(--spec-w) * 0.7); }
+}
+@media ((pointer: coarse) or (max-width: 760px)) and (orientation: landscape) {
+  .game-screen > .watch-view { grid-area: 1 / 1 / -1 / -1; padding-top: var(--touch-min); }
+  .game-screen .watch-view { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)) minmax(0, 0.45fr); align-content: center; --spec-w: min(calc(100cqw / (var(--n, 2) + 0.45) - var(--space-lg)), calc((100cqh - 8rem) / 2)); }
+  .own-card .spec-head, .own-card .own-card-board { width: calc(var(--spec-w) * 0.45); }
+  .ranking th, .ranking td { font-size: var(--text-sm); }
+}
+@media ((pointer: coarse) or (max-width: 760px)) and (orientation: portrait) and (max-height: 700px) {
+  .opp-head { display: none; }
+}

@@ -13,5 +13,13 @@ export const play = {
   'play.time': 'Time',
   'play.restart': 'Play again',
   'play.home': 'Home',
+  'play.touch.move': 'Move',
+  'play.touch.act': 'Rotate, hold, drop',
+  'play.touch.left': 'Move left',
+  'play.touch.right': 'Move right',
+  'play.touch.soft': 'Soft drop',
+  'play.touch.ccw': 'Rotate back',
+  'play.touch.cw': 'Rotate',
+  'play.touch.drop': 'Drop',
   'play.help': '← → move · ↓ soft drop · Space hard drop · ↑/X rotate · Z rotate back · C hold · M mute · R restart',
 } as const;

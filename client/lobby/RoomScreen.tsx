@@ -220,6 +220,10 @@ function SeatRow({ p, meId, hostId, isHost }: { p: PlayerView; meId: string; hos
 function HandicapSelect({ which, value, name, onChange }: { which: 'send' | 'receive'; value: HandicapStep; name: string; onChange: (v: HandicapStep) => void }) {
   const { t } = useI18n();
   return (
+    <label className="lb-hc">
+      <span className="lb-hc-label" aria-hidden="true">
+        {t(which === 'send' ? 'room.handicap.send' : 'room.handicap.receive')}
+      </span>
     <select
       className="lb-select"
       data-testid={`handicap-${which}`}
@@ -233,6 +237,7 @@ function HandicapSelect({ which, value, name, onChange }: { which: 'send' | 'rec
         </option>
       ))}
     </select>
+    </label>
   );
 }
 

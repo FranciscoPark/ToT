@@ -92,6 +92,7 @@ export function HowToPlayDialog({ onClose }: { onClose: () => void }) {
 
         <section aria-labelledby="h-controls">
           <h3 id="h-controls">{t('help.controls')}</h3>
+          <h4 className="muted hint">{t('help.keysTitle')}</h4>
           <dl className="keys-table">
             {GAME_KEYS.map((a) => (
               <div key={a}>
@@ -115,6 +116,14 @@ export function HowToPlayDialog({ onClose }: { onClose: () => void }) {
             </div>
           </dl>
           <p className="muted hint">{t('help.controlsNote')}</p>
+          <h4 data-testid="howto-touch">{t('help.touchTitle')}</h4>
+          <ul className="bullets">
+            <li>{t('help.touchMove')}</li>
+            <li>{t('help.touchActs')}</li>
+            <li>{t('help.touchDrop')}</li>
+            <li>{t('help.touchTarget')}</li>
+          </ul>
+          <p className="muted hint">{t('help.touchNote')}</p>
         </section>
 
         <section aria-labelledby="h-attack">

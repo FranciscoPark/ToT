@@ -45,16 +45,16 @@ export function unlockAudio(): void {
   }
 }
 
-// Create the context at the first click or key anywhere (the lobby buttons come before any round), so the first key
-// press in a game never pays for opening the audio device (measured: a 100-350 ms stall on that press).
+// Create the context at the first click, tap or key anywhere (the lobby buttons come before any round), so the first
+// key press in a game never pays for opening the audio device (measured: a 100-350 ms stall on that press). Phones
+// only let a context start inside a touch that has ended (iOS) and stop it again when the app is switched away, so
+// these listeners stay and resume a context that is not running; once it runs they cost one comparison per touch.
 if (typeof window !== 'undefined') {
   const early = () => {
-    window.removeEventListener('pointerdown', early, true);
-    window.removeEventListener('keydown', early, true);
+    if (ctx && ctx.state === 'running') return;
     unlockAudio();
   };
-  window.addEventListener('pointerdown', early, true);
-  window.addEventListener('keydown', early, true);
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const) window.addEventListener(type, early, { capture: true, passive: true });
 }
 
 interface Tone {

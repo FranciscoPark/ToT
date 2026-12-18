@@ -23,7 +23,9 @@
   --l-gap: 16px;
   box-sizing: border-box;
   min-height: 100vh;
-  padding: clamp(16px, 3vw, 40px);
+  min-height: 100dvh;
+  --l-pad: clamp(16px, 3vw, 40px);
+  padding: max(var(--l-pad), var(--safe-top)) max(var(--l-pad), var(--safe-right)) max(var(--l-pad), var(--safe-bottom)) max(var(--l-pad), var(--safe-left));
   font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif;
   font-size: 16px;
   line-height: 1.45;
@@ -128,7 +130,7 @@
 .invite { display: grid; gap: 4px; min-width: 0; max-width: 480px; }
 .invite-row { display: flex; gap: 8px; }
 .invite-row .lb-input { min-width: 0; font-size: 0.92rem; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10; padding: 12px 16px; border-radius: var(--l-radius); background: var(--l-raised); border: 1px solid var(--l-line); font-weight: 600; }
+.toast { position: fixed; left: 50%; bottom: max(24px, calc(var(--safe-bottom) + 12px)); max-width: calc(100vw - 32px); transform: translateX(-50%); z-index: 10; padding: 12px 16px; border-radius: var(--l-radius); background: var(--l-raised); border: 1px solid var(--l-line); font-weight: 600; }
 .room-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 .room-side { display: grid; gap: 16px; min-width: 0; }
 .lb-room-screen .lb-panel { padding: 16px; gap: 12px; }
@@ -208,9 +210,9 @@
 @media (prefers-reduced-motion: reduce) { .lobby .lb-btn { transition: none; } }
 
 /* How-to-play dialog */
-.dialog-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom)) max(16px, var(--safe-left)); background: color-mix(in srgb, var(--bg) 72%, transparent); }
 .dialog { --l-surface: var(--surface, color-mix(in srgb, var(--fg) 6%, var(--bg))); --l-line: var(--border, color-mix(in srgb, var(--fg) 18%, var(--bg))); --l-muted: var(--fg-muted, color-mix(in srgb, var(--fg) 64%, var(--bg))); --l-raised: var(--surface-2, color-mix(in srgb, var(--fg) 11%, var(--bg))); --l-accent: var(--accent, var(--fg)); --l-on-accent: var(--on-accent, var(--bg)); --l-radius: 8px; }
-.dialog { box-sizing: border-box; width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: grid; gap: 24px; padding: 24px; border-radius: 16px; background: var(--bg); color: var(--fg); border: 1px solid var(--l-line); font: 16px/1.45 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
+.dialog { box-sizing: border-box; width: min(720px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 24px; padding: 24px; border-radius: 16px; background: var(--bg); color: var(--fg); border: 1px solid var(--l-line); font: 16px/1.45 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
 .dialog :is(h2, h3, p, ul, dl) { margin: 0; padding: 0; }
 .dialog h2 { font-size: 1.3rem; font-weight: 750; }
 .dialog h3 { font-size: 1rem; font-weight: 650; margin-bottom: 8px; }
@@ -239,3 +241,87 @@
 /* Own row on the results table: emphasis only (no text marker that could collide with a nickname). */
 .results-table tr.me td { background: color-mix(in srgb, var(--accent, var(--fg)) 14%, transparent); font-weight: 600; }
 .results-table tr.me td:first-child { box-shadow: inset 3px 0 0 var(--accent, var(--fg)); }
+
+/*
+ * Phones. Touch targets, 16px inputs (no iOS zoom on focus) and safe areas apply on touch screens and narrow windows
+ * only; a 1280x720 desktop never matches. Compact seats and the landscape two-column layouts follow below.
+ */
+.lb-hc { display: contents; }
+.lb-hc-label { display: none; }
+@media (pointer: coarse), (max-width: 47.5rem) {
+  .lobby .lb-btn, .lobby .lb-btn.small, .dialog .lb-btn, .dialog .lb-btn.small { min-height: var(--touch-min); }
+  .lobby .link { min-height: var(--touch-min); display: inline-flex; align-items: center; padding: 0 var(--space-xs, 8px); }
+  .lobby .lb-input { min-height: var(--touch-min); font-size: 16px; }
+  .lobby .invite-row .lb-input { font-size: 16px; }
+  .lobby .toggle { min-height: var(--touch-min); padding: 0 16px; font-size: 0.9rem; }
+  .lobby .lb-segmented button { min-height: var(--touch-min); min-width: var(--touch-min); }
+  .lobby .lb-check { min-height: var(--touch-min); }
+  .lobby .lb-check input { width: 24px; height: 24px; flex: none; }
+  .lobby .lb-select { min-height: var(--touch-min); font-size: 16px; width: 100%; }
+  .lobby .keycap { min-height: var(--touch-min); min-width: var(--touch-min); }
+  .lobby .slider input { min-height: var(--touch-min); }
+  .lobby .theme-card { min-height: var(--touch-min); }
+  .lobby .lb-chip { padding: var(--space-xs) var(--space-sm); }
+  .lobby .results-table th, .lobby .results-table td { padding: 12px 8px; }
+  .lobby .home-foot { gap: 8px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  /* Key bindings need a keyboard: a phone has none, so the editor is left out (handling, theme, language stay). */
+  .lobby .lb-keys { display: none; }
+}
+@media (max-width: 47.5rem) {
+  .lobby { --l-pad: 16px; }
+  .lobby .lb-wordmark { font-size: clamp(2.4rem, 14vw, 3.4rem); }
+  .lobby .lb-room-code { font-size: clamp(1.7rem, 9vw, 2.25rem); letter-spacing: 0.1em; }
+  .lobby .lb-panel { padding: 16px; }
+  .lobby .room-actions .lb-btn { flex: 1 1 140px; }
+  .lobby .results-actions .lb-btn { flex: 1 1 100%; white-space: normal; padding-block: 8px; }
+  .lobby .theme-picker { grid-template-columns: 1fr; }
+  .lobby .theme-card { grid-template-columns: auto 1fr; align-items: center; }
+  .lobby .join-row .lb-btn { min-width: 84px; }
+  .lobby .settings-head h1 { font-size: 1.35rem; }
+  .lobby .results-card { gap: 16px; }
+}
+/* Waiting room, narrow: code beside the buttons, invite link below; seats on two lines (handicap on its own). */
+@media (max-width: 900px) and (min-height: 501px) {
+  .lb-room-head { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
+  .lb-room-head > .invite { grid-column: 1 / -1; grid-row: 2; max-width: none; }
+  .lb-room-head > :nth-child(1) { grid-row: 1; grid-column: 1; }
+  .lb-room-head > :nth-child(3), .lb-room-head > :nth-child(4) { grid-row: 1; grid-column: auto; }
+}
+@media (max-width: 47.5rem), (pointer: coarse) and (max-height: 500px) {
+  .lb-room-screen .lb-seat { grid-template-columns: 24px minmax(0, 1fr) auto; row-gap: 8px; padding: 8px 12px; }
+  .lb-room-screen .lb-seat.empty { grid-template-columns: 24px 1fr; }
+  .lb-room-screen .lb-seat-handicap { grid-column: 2 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .lb-room-screen .lb-seat-handicap:empty { display: none; }
+  .lb-room-screen .lb-seat-handicap .badge { justify-self: start; }
+  .lb-seat-head { display: none; }
+  .lb-hc { display: grid; gap: 2px; }
+  .lb-hc-label { display: block; font-size: 0.78rem; color: var(--l-muted); }
+  .lb-room-screen .lb-seat-name { flex-wrap: wrap; row-gap: 2px; }
+  .lb-room-screen .lb-seat-name .seat-text { flex: 0 1 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; overflow: visible; line-height: 1.25; }
+}
+/* Landscape phone: two columns where it saves scrolling (home, room, settings), tighter spacing. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1000px) {
+  .lobby { --l-pad: 12px; }
+  .lb-home-screen { place-items: start center; }
+  .home-card { width: min(820px, 100%); grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 32px; row-gap: 12px; align-content: start; }
+  .home-card > .home-form { grid-column: 2; grid-row: 1 / span 4; gap: var(--space-sm); }
+  .home-card > :not(.home-form) { grid-column: 1; }
+  .home-head { gap: var(--space-2xs); }
+  .home-foot { flex-wrap: wrap; }
+  .lb-room-screen { gap: 12px; padding-block: 4px; }
+  .lb-room-head { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 16px; align-items: end; padding-bottom: 8px; }
+  .lb-room-head > .invite { grid-column: auto; grid-row: auto; }
+  .lb-room-head > :nth-child(1) { grid-row: auto; grid-column: auto; }
+  .lb-room-head > :nth-child(3), .lb-room-head > :nth-child(4) { grid-row: auto; }
+  .lb-room-code { font-size: 2rem; }
+  .room-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .settings-grid { grid-template-columns: 1fr; }
+  .settings-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+  .settings-screen { gap: 12px; }
+  .results-screen { place-items: start center; }
+  .results-table th, .results-table td { padding: var(--space-2xs) var(--space-xs); }
+  .results-card { gap: 12px; }
+  .dialog { padding: 16px; gap: 16px; }
+}

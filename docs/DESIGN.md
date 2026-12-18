@@ -121,3 +121,25 @@
 남은 것: 게임 렌더 검사에서 REFLEX 71(라벨 "홀드"/"다음" 위아래 간격)이 하나 나오는데, play 레인 파일(`client/play/PlayField.tsx`)의 지적이라 그 레인에 넘긴다. 대기실에는 칸 모양이 없다는 리뷰 의견이 있었다. 좌석 카드를 판 칸처럼 만들면 카드 위장이 되므로 지금은 두고, lobby 레인이 결과 화면에서 다시 본다.
 
 스크린숏(1280×720): `docs/screenshots/home-night.png`, `room-night.png`, `game-night.png`, `game-result-night.png`, `home-en-night.png`, 그리고 `-paper`, `-neon` 판.
+
+## 10. 모바일 패치 (2026-12-18)
+
+폰과 태블릿, 좁은 창(`(pointer: coarse), (max-width: 760px)`)에서만 보이는 배치다. 1280×720 PC는 배치와 동작이 그대로이고(홈, 설정, 연습은 픽셀 단위로 같고 게임 화면의 모든 상자 위치가 같음을 메인과 나란히 비교해 확인), 이유와 다른 안은 `decision_needed.md` 27~30번에 있다.
+
+- **게임 화면(세로 390×844, 360×640)**: 위 막대 → 상대 판 한 줄(최대 5) → 홀드 | 내 판 | 다음 → 두 엄지 묶음. **가로(844×390)**: 내 판이 위에서 아래까지, 상대는 위쪽 두 모서리, 버튼은 아래쪽 두 모서리. 내 판이 가장 크고(칸 15~22px 대 상대 4~7px) 게이지, 홀드, 다음은 항상 보인다. 안전 영역은 `--safe-*` 토큰, 터치 대상은 `--touch-min`(44px) 이상.
+- 새 스타일시트 `client/play/touch.css`(`tc-` 접두사). 색과 크기는 토큰만 쓰고, 채운 버튼은 하드 드롭 하나(강조색)뿐이다.
+- 스크린숏: `docs/screenshots/mobile/`(6명, 세 크기: `game-6p-*`, `countdown-6p-*`, `ko-6p-*`, `watching-6p-*`, `round-result-6p-*`, `match-results-6p-*`, `room-host6-*`; 홈, 입장, 설정, 게임 방법, 결과는 같은 세 크기; paper와 neon은 게임, 홈, 대기실).
+
+### Hallmark 감사 결과 (모바일 패치)
+
+정적(`sloplint --scope app --genre playful`: touch.css, play.css, game.css, hud.css, lobby.css, TouchControls, GameScreen, TopBar, RoomScreen, SettingsScreen, HowToPlay, tokens.css)과 렌더(`--render --url`: `/`, `/?shell=room`, `/?shell=game`, `&overlay=result`, `/settings`, `/practice`). 마지막 결과: **0 FAIL, 0 REFLEX, 0 WARN**. 고친 것:
+
+| 지적 | 게이트 | 고침 |
+| --- | --- | --- |
+| 결과 카드 너비에 `100vw` 사용(스크롤바 넘침) | 34 | 오버레이에 안전 영역 패딩, 카드는 `width: min(26rem, 100%)` |
+| touch.css에 `prefers-reduced-motion` 없음 | 27 | 전환과 눌림 이동을 끄는 블록 |
+| 버튼에 `:disabled` 없음 | 26b | 탈락하면 버튼을 `disabled`로 하고 흐리게 |
+| 로비 CSS에 4px 단위를 벗어난 값(10, 14, 6px) | 24b | `--space-*` 토큰으로 |
+| 판 틈에 10px 고정값 | 24b(NOTE) | `--space-xs` + 칸 크기 비례 |
+
+남은 것: `app.css` 단독 검사의 REFLEX 26b(":active 없음")는 이 패치 전의 메인에서도 같다(그 시트에는 버튼이 없고 컨트롤은 각 시트가 가짐). 기록하고 넘긴다.

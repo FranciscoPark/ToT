@@ -180,7 +180,7 @@ function KeysPanel({ handling, onChange }: { handling: Handling; onChange: (h: H
   }, [capturing, handling, onChange, t]);
 
   return (
-    <section className="lb-panel" aria-labelledby="keys-h" data-testid="keys-panel">
+    <section className="lb-panel lb-keys" aria-labelledby="keys-h" data-testid="keys-panel">
       <div className="panel-head">
         <h2 id="keys-h">{t('settings.keys')}</h2>
         <button type="button" className="lb-btn ghost small" data-testid="reset-keys" onClick={() => (setNote(null), onChange(resetKeys(handling)))}>

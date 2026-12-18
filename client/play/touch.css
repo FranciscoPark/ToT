@@ -1,0 +1,152 @@
+/* Hallmark · shape: app screen · genre: playful · theme: custom (night, paper, neon; tokens in client/theme/tokens.css)
+ * paper: --bg per theme · accent: the T piece · display: system Korean sans 800 · body: system Korean sans
+ * nav: none, two thumb pads · signature: the own board in flat mosaic cells; the one filled button is hard drop · states: default, pressed, focus-visible
+ * axes: dark/grotesk-sans/warm · posture: restrained chrome, one accent button · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: E, plain filled tiles by plan; the board is the picture */
+
+/*
+ * The on-screen buttons (client/play/TouchControls.tsx). Shown only in the touch UI; a PC window never renders them.
+ * Two thumb pads: tc-pad-left (move, soft drop) and tc-pad-right (rotate, hold, hard drop). They are grid items of the
+ * versus screen (areas padl / padr in client/screens/game.css) and flow under the practice board. Tokens only.
+ */
+.tc-root {
+  display: contents;
+}
+.tc-pad {
+  --tc-h: 3.25rem;
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+  align-self: end;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.tc-pad-left {
+  grid-area: padl;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    'l r'
+    's s';
+}
+.tc-pad-right {
+  grid-area: padr;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    'ccw cw'
+    'hold drop';
+}
+.tc-left { grid-area: l; }
+.tc-right { grid-area: r; }
+.tc-soft { grid-area: s; }
+.tc-ccw { grid-area: ccw; }
+.tc-cw { grid-area: cw; }
+.tc-hold { grid-area: hold; }
+.tc-drop { grid-area: drop; }
+
+.tc-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  min-width: var(--touch-min);
+  min-height: max(var(--touch-min), var(--tc-h));
+  border: var(--rule) solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  touch-action: none;
+  cursor: pointer;
+  transition: background var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+.tc-btn:active,
+.tc-btn[data-pressed='true'] {
+  background: var(--surface);
+  border-color: var(--accent);
+  transform: scale(0.97);
+}
+.tc-btn:focus-visible {
+  outline: var(--target-width) solid var(--focus);
+  outline-offset: var(--edge);
+}
+.tc-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
+.tc-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+}
+.tc-text {
+  white-space: nowrap;
+}
+/* Hard drop: the only filled button, set apart so a thumb on rotate does not land on it. */
+.tc-drop {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tc-drop:active,
+.tc-drop[data-pressed='true'] {
+  background: var(--accent-hi);
+  border-color: var(--accent-hi);
+}
+.tc-btn[data-key='left'],
+.tc-btn[data-key='right'] {
+  min-height: calc(var(--tc-h) * 1.1);
+}
+
+/* Landscape: the pads stack in the bottom corners beside the board and hug the screen's edges. */
+@media (orientation: landscape) {
+  .tc-pad {
+    --tc-h: 3rem;
+  }
+  .tc-pad-left {
+    justify-self: start;
+    width: min(100%, 13rem);
+  }
+  .tc-pad-right {
+    justify-self: end;
+    width: min(100%, 13rem);
+  }
+}
+
+/* The practice screen has no grid: its pads sit side by side under the board. */
+.practice-pads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-sm);
+  padding: var(--space-xs) calc(var(--space-xs) + var(--safe-right)) calc(var(--space-xs) + var(--safe-bottom)) calc(var(--space-xs) + var(--safe-left));
+}
+
+.practice-pads .tc-pad {
+  grid-area: auto;
+}
+
+/* Short portrait screens (360 x 640): pads at the 44 px minimum so the board keeps its height. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .tc-pad {
+    --tc-h: var(--touch-min);
+  }
+  .tc-btn[data-key='left'],
+  .tc-btn[data-key='right'] {
+    min-height: var(--touch-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-btn {
+    transition: none;
+  }
+  .tc-btn:active,
+  .tc-btn[data-pressed='true'] {
+    transform: none;
+  }
+}

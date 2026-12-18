@@ -126,3 +126,144 @@
     transition: none;
   }
 }
+
+/*
+ * ---------- Phones and narrow windows (decision 27) ----------
+ * Same media query as client/play/touchUi.ts. A PC window at 1280 x 720 never matches, so none of this applies there.
+ * The own board stays the biggest thing: the opponents shrink to a strip (portrait) or the two top corners
+ * (landscape), the thumb pads sit under (portrait) or in the bottom corners (landscape). Hold and next stay on the
+ * board's sides, the meter on its left edge (client/play/play.css), so they are always in view.
+ */
+@media (pointer: coarse), (max-width: 760px) {
+  .game-screen {
+    height: 100dvh;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'top top'
+      'strip strip'
+      'center center'
+      'padl padr';
+    column-gap: var(--space-sm);
+    row-gap: var(--space-xs);
+    padding: var(--safe-top) calc(var(--space-xs) + var(--safe-right)) calc(var(--space-xs) + var(--safe-bottom)) calc(var(--space-xs) + var(--safe-left));
+    /* Opponent boards in one row of five (or fewer): by the width, and at most about a sixth of the height. */
+    --opp-size: min(calc((100cqw - 2 * var(--space-xs) - 4 * var(--space-xs) - var(--safe-left) - var(--safe-right)) / 50), calc(100cqh / 120));
+  }
+  .game-screen .opponent-rail {
+    display: contents;
+    --opp-size: min(calc((100cqw - 2 * var(--space-xs) - 4 * var(--space-xs) - var(--safe-left) - var(--safe-right)) / 50), calc(100cqh / 120));
+  }
+  .opp-strip {
+    grid-area: strip;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: var(--space-xs);
+    min-width: 0;
+  }
+  .game-center {
+    width: 100%;
+  }
+  .top-bar {
+    min-height: var(--touch-min);
+    gap: var(--space-sm);
+  }
+  .game-screen > .game-center:has(.spectator-view) {
+    grid-area: 2 / 1 / -1 / -1;
+  }
+  .game-screen .spectator-view {
+    grid-template-columns: repeat(min(var(--n, 2), 3), minmax(0, 1fr));
+    --spec-w: min(calc(100cqw / min(var(--n, 2), 3) - var(--space-lg)), calc((100cqh - 9rem) / 4));
+  }
+}
+
+/* Landscape phone (844 x 390): board in the middle, opponents in the two top corners, a thumb pad in each bottom corner. */
+@media ((pointer: coarse) or (max-width: 760px)) and (orientation: landscape) {
+  .game-screen {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'top top top'
+      'left center right'
+      'padl center padr';
+    column-gap: var(--space-sm);
+    /* One cell from the height alone: 22 drawn rows and the screen's own padding. */
+    --cell: calc((100cqh - var(--safe-top) - var(--safe-bottom) - var(--space-md)) / 22);
+    --opp-size: min(calc((100cqw - var(--cell) * 17 - 2 * var(--space-lg) - var(--safe-left) - var(--safe-right)) / 60), calc(100cqh / 62));
+  }
+  .game-screen .opponent-rail {
+    --opp-size: min(calc((100cqw - var(--cell) * 17 - 2 * var(--space-lg) - var(--safe-left) - var(--safe-right)) / 60), calc(100cqh / 62));
+  }
+  .opp-strip {
+    display: contents;
+  }
+  .game-screen .opponent-rail-left {
+    grid-area: left;
+    justify-content: end;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-xs);
+  }
+  .game-screen .opponent-rail-right {
+    grid-area: right;
+    justify-content: start;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-xs);
+  }
+  /* The board runs the full height: the top bar leaves the middle column free. */
+  .top-bar {
+    grid-area: 1 / 1 / 2 / 4;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--cell) * 17) minmax(0, 1fr);
+    z-index: calc(var(--z-raised) + 1);
+    pointer-events: none;
+  }
+  .top-bar > div {
+    pointer-events: auto;
+  }
+  .top-bar > div:nth-child(-n + 2) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .top-bar > div:nth-child(1) {
+    justify-self: start;
+  }
+  .top-bar > div:nth-child(2) {
+    justify-self: end;
+  }
+  .top-bar > div:nth-child(3) {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .top-bar {
+    border-bottom: 0;
+  }
+  .game-center {
+    grid-area: 1 / 2 / 4 / 3;
+    width: calc(var(--cell) * 17);
+  }
+  .game-screen > .game-center:has(.spectator-view) {
+    grid-area: 2 / 1 / -1 / -1;
+    width: 100%;
+  }
+  .game-screen .spectator-view {
+    grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr));
+    --spec-w: min(calc(100cqw / var(--n, 2) - var(--space-lg)), calc((100cqh - 6rem) / 2));
+  }
+}
+
+/* Short portrait screens (360 x 640): smaller opponent boards, so the own board keeps its height. */
+@media ((pointer: coarse) or (max-width: 760px)) and (orientation: portrait) and (max-height: 700px) {
+  .game-screen {
+    --opp-size: min(calc((100cqw - 2 * var(--space-xs) - 4 * var(--space-xs) - var(--safe-left) - var(--safe-right)) / 50), calc(100cqh / 150));
+  }
+  .game-screen .opponent-rail {
+    --opp-size: min(calc((100cqw - 2 * var(--space-xs) - 4 * var(--space-xs) - var(--safe-left) - var(--safe-right)) / 50), calc(100cqh / 150));
+  }
+  .top-bar {
+    min-height: 2.5rem;
+  }
+}
