@@ -17,6 +17,7 @@ export const lobby: Record<keyof typeof en, string> = {
   'home.invitedHint': '닉네임만 정하면 바로 들어갑니다.',
   'home.otherRoom': '이 방이 아닌가요? 홈으로',
   'home.joinAsSpectator': '관전자로 입장',
+  'home.watchOnly': '보기만 할래요',
   'home.resuming': '방으로 돌아가는 중…',
   'home.connecting': '연결하는 중…',
   'home.seatLost': '연결이 너무 오래 끊겨서 {code} 방의 내 자리가 사라졌어요.',
