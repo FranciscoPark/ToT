@@ -24,7 +24,7 @@ import { type ConnState, Connection } from '../connection.ts';
  * makes a fresh link and hands its server end to the hub, like a new WebSocket would.
  */
 
-function fakeClock(): Clock & { advance(ms: number): void } {
+function fakeClock(): Clock & { advance(ms: number): void; jump(ms: number): void } {
   let now = 1_000_000;
   let nextId = 1;
   const timers = new Map<number, { at: number; id: number; fn: () => void }>();
@@ -49,6 +49,10 @@ function fakeClock(): Clock & { advance(ms: number): void } {
         next.fn();
       }
       now = end;
+    },
+    /** Time passes but no timer runs (a phone froze the hidden page). The overdue ones run at the next advance. */
+    jump(ms: number) {
+      now += ms;
     },
   };
 }
@@ -371,6 +375,72 @@ describe('Connection', () => {
     clock.advance(RECONNECT_BACKOFF_MS[0]);
     expect(net.links.length).toBeGreaterThan(links);
     clock.advance(1000);
+    expect(a.conn.state.status).toBe('connected');
+    expect(a.welcomes().at(-1)).toMatchObject({ resumed: true });
+  });
+
+  /*
+   * wake(): the page is visible again. A phone froze the page (no timers ran), so the heartbeat never noticed that
+   * the link died. wake() must find that out at once, reconnect by the normal resume path and keep exactly-once.
+   */
+  it('wake() after a frozen page: a dead link that looks open is dropped at once and resumed, each reliable message once', () => {
+    const { clock, net, handled } = setup(() => ({ latencyMs: 30 }));
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(200);
+    const id = (a.welcomes()[0] as { you: string }).you;
+    const readies = () => (handled.get(id) ?? []).filter((m) => m.t === 'ready').map((m) => (m as { ready: boolean }).ready);
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(100);
+
+    // The screen locks: the client stops hearing the server, and its timers stop.
+    net.deaf = true;
+    a.conn.send({ t: 'ready', ready: false }); // reaches the server, but its ack is never heard
+    clock.jump(HEARTBEAT_TIMEOUT_MS + 2000);
+    expect(a.conn.state.status).toBe('connected'); // nothing has run yet: the dead link still looks open
+    const links = net.links.length;
+    a.conn.wake();
+    expect(a.conn.state.status).toBe('reconnecting');
+    a.conn.wake(); // pageshow right after visibilitychange: one new socket, not two
+    clock.advance(1000);
+    expect(net.links.length).toBe(links + 1);
+    expect(a.conn.state.status).toBe('connected');
+    expect(a.welcomes().at(-1)).toMatchObject({ you: id, resumed: true });
+    expect(readies()).toEqual([true, false]);
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(200);
+    expect(readies()).toEqual([true, false, true]);
+  });
+
+  it('wake() on a live link, or with no room, does nothing; while a retry waits for its timer it retries at once', () => {
+    const { clock, net } = setup();
+    const idle = client(net, clock);
+    idle.conn.wake();
+    expect(net.links.length).toBe(0);
+    expect(idle.conn.state.status).toBe('idle');
+
+    const a = client(net, clock);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const links = net.links.length;
+    clock.advance(HEARTBEAT_TIMEOUT_MS * 3); // heartbeats keep the link heard
+    a.conn.wake();
+    clock.advance(100);
+    expect(net.links.length).toBe(links);
+    expect(a.conn.state.status).toBe('connected');
+
+    // Cut while the network is down: the retries back off. Network back, page shown: no waiting for the timer.
+    net.down = true;
+    net.current.cut();
+    clock.advance(RECONNECT_BACKOFF_MS[0] + RECONNECT_BACKOFF_MS[1] + 10);
+    expect(a.conn.state.status).toBe('reconnecting');
+    net.down = false;
+    const tries = net.connectAt.length;
+    const at = clock.now();
+    a.conn.wake();
+    expect(net.connectAt.length).toBe(tries + 1);
+    expect(net.connectAt.at(-1)).toBe(at);
+    clock.advance(100);
     expect(a.conn.state.status).toBe('connected');
     expect(a.welcomes().at(-1)).toMatchObject({ resumed: true });
   });
