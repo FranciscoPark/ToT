@@ -34,7 +34,8 @@
     "test:client": "vitest run client --passWithNoTests",
     "test:sim": "vitest run sim --passWithNoTests",
     "sim": "node scripts/sim.mjs",
-    "bots": "node scripts/sim.mjs bots"
+    "bots": "node scripts/sim.mjs bots",
+    "shots": "npm run build && node scripts/readme-shots.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

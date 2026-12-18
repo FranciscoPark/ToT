@@ -6,9 +6,39 @@
 **호스트:** 한 사람이 `npm install` 다음 `npm run host`를 실행하고, 화면에 나온 `Same Wi-Fi` 주소를 브라우저로 열어 방을 만듭니다.
 **친구:** 같은 Wi-Fi의 친구는 호스트가 보낸 초대 링크(또는 그 주소와 4자리 방 코드)를 열고 닉네임만 넣으면 됩니다.
 
+![6명이 겨루는 중인 ToT 대전 화면: 가운데 내 판, 양옆에 상대 5명의 판, 왼쪽 아래에 받을 방해 줄 표시](docs/screenshots/readme/game.png)
+
 문서: [규칙(RULES)](docs/RULES.md) · [구현 계획(PLAN)](docs/PLAN.md) · [밸런스(BALANCE)](docs/BALANCE.md) · [검토 기록(REVIEW)](docs/REVIEW.md) · [결정 기록(decision_needed)](decision_needed.md)
 
 ToT(가칭)에서는 줄을 지우면 상대에게 방해 줄을 보내고, 마지막까지 살아남은 사람이 라운드를 이깁니다. 게임은 모두 내 컴퓨터에서 돌아갑니다. Windows, macOS, Linux에서 같은 방법으로 실행됩니다.
+
+## 화면
+
+화면은 모두 실제 게임을 봇과 6명이 겨루는 중에 찍은 것입니다(`npm run shots`로 다시 찍습니다).
+
+![초대 링크, 자리 6개와 매치 설정이 보이는 대기실](docs/screenshots/readme/room.png)
+
+**대기실.** 방 코드와 초대 링크, 자리별 준비 상태와 보내기·받기 설정, 매치 승수와 공격 대상 방식을 한 화면에서 정합니다.
+
+![첫 화면: 닉네임 입력, 방 만들기, 방 코드로 입장](docs/screenshots/readme/home.png)
+
+**첫 화면.** 닉네임을 넣고 방을 만들거나, 받은 방 코드로 들어갑니다. 혼자 연습과 게임 방법, 설정도 여기서 엽니다.
+
+![같은 게임 화면을 night, paper, neon 세 가지 테마로 나란히 놓은 그림](docs/screenshots/readme/themes.png)
+
+**테마 3가지.** night, paper, neon 중에서 설정에서 고릅니다.
+
+![탈락한 뒤 남은 5명의 판을 크게 보여 주는 관전 화면](docs/screenshots/readme/watching.png)
+
+**탈락 뒤.** 먼저 쓰러져도 남은 사람들의 판을 크게 보면서 끝까지 구경합니다.
+
+![라운드 결과: 순위, 보낸 줄, 승수가 적힌 표](docs/screenshots/readme/result.png)
+
+**결과.** 라운드가 끝나면 순위와 보낸 줄, 승수가 나옵니다.
+
+<img src="docs/screenshots/readme/phone.png" alt="휴대폰(세로 390x844)의 게임 화면: 위에 상대 5명, 가운데 내 판, 아래에 화면 버튼" width="260">
+
+**휴대폰.** 같은 Wi-Fi의 폰에서는 화면 버튼으로 조작합니다.
 
 ## 빠르게 시작하기
 
