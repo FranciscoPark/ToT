@@ -35,7 +35,7 @@ export type ConnStatus =
   /**
    * Link lost, trying again (with backoff, for as long as it takes). `deadline` is the end of the grace
    * (RECONNECT_GRACE_MS): past it the player is out of the current round but the server holds the seat, name and
-   * wins (decision #24), so the client keeps trying.
+   * wins (decision #25), so the client keeps trying.
    */
   | 'reconnecting'
   /** Gave up: the server answered that the seat is gone (unknown token or room). */
@@ -348,7 +348,7 @@ export class Connection {
       this.setState({ ...this.state, status: 'lost', deadline: null });
       return;
     }
-    // Past the deadline the server still holds the seat (decision #24): keep trying until it says the seat is gone.
+    // Past the deadline the server still holds the seat (decision #25): keep trying until it says the seat is gone.
     const deadline = this.state.deadline ?? this.clock.now() + RECONNECT_GRACE_MS;
     this.setState({ status: 'reconnecting', rttMs: this.state.rttMs, deadline });
     const wait = RECONNECT_BACKOFF_MS[Math.min(this.attempt, RECONNECT_BACKOFF_MS.length - 1)];

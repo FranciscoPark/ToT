@@ -143,6 +143,7 @@ Full rules and numbers are in [docs/RULES.en.md](docs/RULES.en.md) (English) and
 | `npm install` | Install (also checks the Node version) |
 | `npm run dev` | Game server (port 5174, restarts on change) and Vite dev server (port 5173, `/ws` proxied to the game server) together. Open http://localhost:5173. To change ports use the environment variables `PORT` (page) and `TOT_SERVER_PORT` (server) |
 | `npm run host` | Build, then serve the page and the server together on one port (5173). Friends use the printed Same Wi-Fi address. Port: `npm run host -- --port 8080` |
+| `npm run serve` | Start the server without building (when `dist/` already exists) |
 | `npm run typecheck` (= `npm run lint`) | Type-check with the three tsconfigs: shared, client, server |
 | `npm test` | All unit tests (Vitest) |
 | `npm run test:shared` / `test:server` / `test:client` / `test:sim` | Unit tests per folder |

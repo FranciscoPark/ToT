@@ -119,7 +119,7 @@ The host sets it per player. Sending and receiving are separate, each with three
 
 1. The host enters a nickname and presses **Create room**, which gives a 4-character room code and an invite link. Codes have no 0, O, 1, I or L, so they are easy to read aloud. A nickname is 1-12 characters and must be unique in the room.
 2. Friends open the link, or enter the code and pick a nickname. A room holds up to 6 players; if all seats are taken you join as a spectator.
-3. In the waiting room everyone presses **Ready**. The host sets wins (1-5, default 3), the allowed targeting modes, the T-spin option and per-player handicap. When 2 or more players are ready, the host can press **Start**. Players who are not ready watch that round.
+3. In the waiting room everyone presses **Ready**. The host sets wins (1-5, default 3), the allowed targeting modes, the T-spin option and per-player handicap. When 2 or more players are ready, the host can press **Start**. Players who are not ready watch the whole match (only someone who joins mid-match plays from the next round).
 4. After a 3-second countdown everyone starts at the same moment. When a round ends, the standings and lines sent are shown for 5 seconds, then the next round starts (same players, new seed).
 5. When someone reaches the win count, the final results appear. Players who press **Play again** return as ready; when every seated player has, a new match starts at once. The host can start from the waiting room at any time.
 

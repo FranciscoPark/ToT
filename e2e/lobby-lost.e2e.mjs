@@ -1,4 +1,4 @@
-// The server goes away: the client keeps reconnecting (past the 10 s grace the seat is held, decision #24). When a
+// The server goes away: the client keeps reconnecting (past the 10 s grace the seat is held, decision #25). When a
 // server answers again but no longer knows the seat (it restarted), the client stops cleanly and offers a way back.
 import { startHost } from '../server/app.ts';
 import { fileURLToPath } from 'node:url';

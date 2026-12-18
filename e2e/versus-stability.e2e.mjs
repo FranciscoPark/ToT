@@ -64,7 +64,7 @@ await test('socket dropped for 3 s inside the grace: keeps playing, sent garbage
 });
 
 await test('socket down for 13 s: out of the round only, the seat is held, back in the same seat for the next round', async () => {
-  // Server rule (decision_needed #24): past the 10 s grace the player is out of that round, but seat, name and wins
+  // Server rule (decision_needed #25): past the 10 s grace the player is out of that round, but seat, name and wins
   // are held; the client keeps reconnecting and resumes the same seat.
   const [a, b, gone] = await startRoom(['Stay', 'Other', 'Gone'], 2);
   await blockSocket(gone, true);

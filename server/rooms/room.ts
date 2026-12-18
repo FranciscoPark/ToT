@@ -333,7 +333,7 @@ export class Room {
   }
 
   /**
-   * Disconnected past the grace (decision #24): out of the current round, but the seat, nickname and wins are held
+   * Disconnected past the grace (decision #25): out of the current round, but the seat, nickname and wins are held
    * for the rest of the match (in the lobby for LOBBY_SEAT_HOLD_MS). The host role moves on now. Coming back with
    * the token resumes the same seat: watching the current round, playing from the next one.
    */
