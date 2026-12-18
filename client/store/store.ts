@@ -126,7 +126,8 @@ export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): Client
       }
       return {
         ...s,
-        round: { round: r.round, seed: r.seed, startAt: r.startAt, players: r.players, settings: r.settings, resumed: true },
+        // resumed = "restore my own board": only for a round I play in (a mid-round joiner still gets the GO beat).
+        round: { round: r.round, seed: r.seed, startAt: r.startAt, players: r.players, settings: r.settings, resumed: !!s.me && r.players.includes(s.me.id) },
         boards,
         ownBoard: (s.me && r.boards[s.me.id]) || null,
         targets: r.targets,

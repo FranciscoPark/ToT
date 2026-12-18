@@ -104,6 +104,10 @@ export function createRoomService(getHub: () => Hub, log: (l: string) => void, c
       if (room.nameTaken(name)) return s.error('nameTaken', room.nameHeld(name) ? 'held' : undefined);
       const spectator = room.addMember(s, name, !!msg.spectate);
       s.welcome(room.view(), { spectator, resumed: false });
+      // Joined mid-round (a late seat waits for the next round, or a spectator): the round in progress, so the
+      // watch wall has every live board and the clock its start, as a returning player gets it.
+      const snap = room.snapshot();
+      if (snap) s.send({ t: 'resume', round: snap });
       room.broadcastRoom();
     },
     resume(s) {

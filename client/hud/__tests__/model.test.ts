@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COLS, VISIBLE_ROWS, decodeBoard } from '../../../shared/index.ts';
 import { initialState, reduce, type ClientState } from '../../store/store.ts';
-import { badgeOf, boardPath, elapsedMs, formatClock, iAmOut, meterOf, opponents, overlayOf, railOpponents, topBarOf } from '../model.ts';
+import { badgeOf, boardPath, elapsedMs, formatClock, iAmOut, meterOf, opponents, overlayOf, railOpponents, sitOutReason, sitsOut, topBarOf } from '../model.ts';
 import { scenario, stackBoard, type ScenarioOptions } from '../preview/fixtures.ts';
 
 const NOW = 1_000_000;
@@ -60,6 +60,52 @@ describe('opponent rails', () => {
     const s = stateOf({ players: 3 });
     const joined = { ...s, round: { ...s.round!, players: ['p1', 'p2'] } };
     expect(opponents(joined).map((o) => o.id)).toEqual(['p2']);
+  });
+});
+
+describe('a seated player sitting the round out', () => {
+  it('late joiner: watches every round player, no rails, no mode switch, "next round" note', () => {
+    const s = stateOf({ players: 3, sitOut: 'late' });
+    expect(sitsOut(s)).toBe(true);
+    expect(sitOutReason(s)).toBe('nextRound');
+    expect(opponents(s).map((o) => [o.id, o.hotkey])).toEqual([['p1', null], ['p2', null], ['p3', null]]);
+    expect(railOpponents(s, 'left')).toEqual([]);
+    expect(topBarOf(s, 0).modes).toEqual([]);
+  });
+  it('not ready at the match start: "this match" note', () => {
+    const s = stateOf({ players: 2, sitOut: 'match' });
+    expect(sitOutReason(s)).toBe('match');
+  });
+  it('a round player or a spectator does not sit out', () => {
+    expect(sitsOut(stateOf({ players: 3 }))).toBe(false);
+    expect(sitOutReason(stateOf({ players: 3 }))).toBeNull();
+    expect(sitsOut(stateOf({ players: 3, spectator: true }))).toBe(false);
+    expect(topBarOf(stateOf({ players: 3 }), 0).modes.length).toBeGreaterThan(1);
+  });
+  it('a round player whose page reloaded (no round until the resume lands) keeps its own field', () => {
+    const s = stateOf({ players: 3 });
+    const reloaded = { ...s, round: null };
+    expect(sitsOut(reloaded)).toBe(false);
+    expect(sitOutReason(reloaded)).toBeNull();
+  });
+  it('a waiting late joiner with no snapshot (joined during a round result) sits out', () => {
+    const s = stateOf({ players: 3, sitOut: 'late' });
+    expect(sitsOut({ ...s, round: null })).toBe(true);
+    expect(sitsOut({ ...stateOf({ players: 3, sitOut: 'match' }), round: null })).toBe(false);
+  });
+  it('a mid-round resume snapshot leaves my own board empty when I am not in the round', () => {
+    const s = stateOf({ players: 2, sitOut: 'late', phase: 'lobby' });
+    const r = s.round!;
+    const next = reduce(s, {
+      t: 'resume',
+      round: { round: 4, seed: 1, startAt: NOW - 5000, players: r.players, settings: r.settings, alive: r.players, boards: { p1: { cells: '', pending: 0, pieces: 3, hold: null, gid: 0 } }, targets: {}, places: {} },
+    }, NOW);
+    expect(next.round!.round).toBe(4);
+    expect(next.ownBoard).toBeNull();
+    expect(next.round!.resumed).toBe(false);
+    expect(sitsOut(next)).toBe(true);
+    // A round player's resume restores its own board.
+    expect(reduce({ ...next, me: { id: 'p1', spectator: false } }, { t: 'resume', round: { round: 4, seed: 1, startAt: NOW - 5000, players: r.players, settings: r.settings, alive: r.players, boards: {}, targets: {}, places: {} } }, NOW).round!.resumed).toBe(true);
   });
 });
 

@@ -19,6 +19,8 @@ export const hud = {
   'hud.danger': 'Danger',
   'hud.go': 'Go!',
   'hud.koWatching': 'Out for this round. Watching.',
+  'hud.sitOutNextRound': 'You join from the next round',
+  'hud.sitOutMatch': 'Watching this match. Get ready in the room once it ends.',
   'hud.roundResult': 'Round result',
   'hud.roundWinner': '{name} wins the round',
   'hud.draw': 'Draw: no round winner',

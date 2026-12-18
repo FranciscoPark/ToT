@@ -176,7 +176,7 @@
   }
   .game-screen .spectator-view {
     grid-template-columns: repeat(min(var(--n, 2), 3), minmax(0, 1fr));
-    --spec-w: min(calc(100cqw / min(var(--n, 2), 3) - var(--space-lg)), calc((100cqh - 9rem) / 4));
+    --spec-w: min(calc(100cqw / min(var(--n, 2), 3) - var(--space-lg)), calc((100cqh - 9rem - var(--note-h, 0rem)) / 4));
   }
 }
 
@@ -253,7 +253,7 @@
   }
   .game-screen .spectator-view {
     grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr));
-    --spec-w: min(calc(100cqw / var(--n, 2) - var(--space-lg)), calc((100cqh - 6rem) / 2));
+    --spec-w: min(calc(100cqw / var(--n, 2) - var(--space-lg)), calc((100cqh - 6rem - var(--note-h, 0rem)) / 2));
   }
 }
 
