@@ -74,16 +74,62 @@ await test('socket down for 13 s: out of the round only, the seat is held, back 
   await a.page.waitForSelector('[data-testid="opp-Gone"] [data-testid="opp-out"]', { timeout: 40000 });
   await gone.page.waitForFunction(() => /자리|seat/i.test(document.querySelector('.conn-banner')?.textContent ?? ''), null, { timeout: 40000 });
   assert((await gone.page.locator('[data-testid="lost-panel"]').count()) === 0, 'no rejoin panel while the seat is held');
+  // Past the grace the own board stops like after a top-out: no input, dimmed "out", KO in the bar, and no `dead` sent.
+  await waitDs(gone, 'held', (v) => v === 'true', 3000);
+  const frozenAt = await dsNum(gone, 'pieces');
+  const frozenBoard = await ds(gone, 'board');
+  for (let i = 0; i < 3; i++) await gone.page.keyboard.press('Space');
+  await sleep(600);
+  assert((await dsNum(gone, 'pieces')) === frozenAt, `keys still drop pieces past the grace (${frozenAt} -> ${await ds(gone, 'pieces')})`);
+  assert((await ds(gone, 'board')) === frozenBoard, 'board unchanged past the grace');
+  assert((await ds(gone, 'dead')) === 'false', 'did not top out (no dead of its own)');
+  assert((await gone.page.locator('.play-out').count()) === 1, 'the out mark is on the own board');
+  assert(await gone.page.locator('[data-testid="ko"]').isVisible(), 'KO in the top bar');
+  await screenshot(gone.page, 'versus-stability-grace-out');
   await blockSocket(gone, false);
   await gone.page.waitForFunction(() => !document.querySelector('.conn-banner'), null, { timeout: 30000 });
   assert((await gone.page.locator('[data-testid="lost-panel"]').count()) === 0, 'never lost');
+  // Back online but out by the server's say: still stopped for the rest of this round.
+  await gone.page.keyboard.press('Space');
+  await sleep(600);
+  assert((await ds(gone, 'held')) === 'true' && (await dsNum(gone, 'pieces')) === frozenAt, 'still out after the reconnect');
   assert((await ds(a, 'dead')) === 'false' && (await ds(b, 'dead')) === 'false', 'the others kept playing');
   await dieFast(b); // Stay wins the round; Gone watched the rest of it from its own seat
   await waitResult(a, 40000);
   await a.page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.pieces === '0' && !document.querySelector('[data-testid="round-result"]'), null, { timeout: 40000 });
-  await waitPlaying(gone, 40000);
+  // Round 2 on Gone's page (its round 1 board was still counting time, so wait for the fresh one past its start).
+  await gone.page.waitForFunction(() => {
+    const d = document.querySelector('[data-testid="playfield"]')?.dataset;
+    return d?.held === 'false' && Number(d.elapsed) > 100 && !document.querySelector('[data-testid="round-result"]');
+  }, null, { timeout: 40000 });
   assert((await ds(gone, 'dead')) === 'false' && (await ds(gone, 'pieces')) === '0', 'Gone plays round 2 on a fresh board');
+  await gone.page.keyboard.press('Space');
+  await waitDs(gone, 'pieces', (v) => v === '1', 3000);
   await screenshot(gone.page, 'versus-stability-held-seat');
+});
+
+await test('my grace ends before the server\'s: the board stops, then plays on when the resume lists me alive', async () => {
+  const [a, b] = await startRoom(['Ahead', 'Behind'], 2);
+  await blockSocket(b, true);
+  await cutSocket(b);
+  await sleep(1500);
+  // Behind's clock runs 9.5 s ahead: its grace is over while the server's has ~8 s left (like a server that noticed
+  // the drop a heartbeat timeout later).
+  await b.page.evaluate(() => (window.__skew = 9500));
+  await waitDs(b, 'held', (v) => v === 'true', 3000);
+  const pieces = await dsNum(b, 'pieces');
+  await b.page.keyboard.press('Space');
+  await sleep(400);
+  assert((await dsNum(b, 'pieces')) === pieces, 'stopped past its own grace');
+  await b.page.evaluate(() => (window.__skew = 0));
+  assert((await ds(b, 'held')) === 'true', 'stays stopped until the server answers');
+  await blockSocket(b, false);
+  await waitDs(b, 'held', (v) => v === 'false', 15000);
+  assert((await a.page.locator('[data-testid="opp-Behind"] [data-testid="opp-out"]').count()) === 0, 'the server never counted Behind out');
+  const p2 = await dsNum(b, 'pieces');
+  await b.page.keyboard.press('Space');
+  await waitDs(b, 'pieces', (v, n) => Number(v) > n, 3000, p2);
+  assert((await ds(b, 'dead')) === 'false' && (await b.page.locator('.play-out').count()) === 0, 'Behind plays on');
 });
 
 await test('reload mid-round resumes the same board', async () => {

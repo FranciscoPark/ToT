@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type GameState, type GarbageBatch, NEXT_COUNT, type TargetMode, suddenDeathStage, COLS, cellsOf, decodeBoard, encodeBoard, ghostOf } from '../../shared/index.ts';
 import { navigate } from '../app/router.ts';
+import { heldOut } from '../hud/model.ts';
 import { useI18n } from '../i18n/index.ts';
 import { loadHandling, TARGET_KEYS } from '../settings/handling.ts';
 import { send, store, useStore } from '../store/store.ts';
@@ -146,6 +147,11 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     let finished = false;
     let lastBoardPieces = -1;
     let raf = 0;
+    /** Out of the round by the server's say (or past the reconnect grace) without topping out: no input, no ticks, no `dead` sent. */
+    let held = false;
+    let shownHeld = false;
+    const offResume = store.conn.on('resume', () => (held = false));
+    root.dataset.held = 'false';
 
     let touch = isTouchUi();
     const miniOf = (c: number) => Math.max(8, Math.round(c * (touch ? MINI_SCALE_TOUCH : MINI_SCALE)));
@@ -222,9 +228,9 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       const stage = suddenDeathStage(Math.max(0, elapsed));
       const now = performance.now();
       const p = lastPublished;
-      if (force || pending !== p.pending || stage !== p.stage || loop.dead !== p.dead || now - p.at > 250) {
-        lastPublished = { pending, stage, dead: loop.dead, at: now };
-        store.setLocal({ pending, stage, dead: loop.dead, elapsedMs: Math.max(0, Math.round(elapsed)) });
+      if (force || pending !== p.pending || stage !== p.stage || (loop.dead || held) !== p.dead || now - p.at > 250) {
+        lastPublished = { pending, stage, dead: loop.dead || held, at: now };
+        store.setLocal({ pending, stage, dead: loop.dead || held, elapsedMs: Math.max(0, Math.round(elapsed)) });
       }
     };
 
@@ -233,7 +239,14 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     const step = (renderToo: boolean) => {
       if (finished) return;
       const elapsed = performance.now() - startPerf;
-      if (inRound && !frozen()) loop.tick(elapsed);
+      held = mode === 'versus' && inRound && !loop.dead && heldOut(held, store.get(), Date.now());
+      if (held !== shownHeld) {
+        shownHeld = held;
+        root.dataset.held = String(held);
+        input.releaseAll();
+        setOut(held);
+      }
+      if (inRound && !frozen() && !held) loop.tick(elapsed);
       else input.poll(elapsed);
       if (renderToo && cell > 0) draw(loop.state);
       publish(elapsed);
@@ -282,7 +295,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       }
       if (!input.handles(e.code)) return;
       e.preventDefault();
-      if (!inRound || finished) return;
+      if (!inRound || finished || held) return;
       input.keyDown(e.code, performance.now() - startPerf);
       step(true); // apply now, not at the next frame
     };
@@ -309,7 +322,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     setTouchSink({
       press(key) {
         unlockAudio();
-        if (!inRound || finished) return;
+        if (!inRound || finished || held) return;
         input.keyDown(touchCode(key), performance.now() - startPerf);
         step(true);
       },
@@ -358,6 +371,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisible);
       setTouchSink(null);
+      offResume();
       if (mode === 'versus') store.setLocal({ pending: 0, dead: false });
     };
   }, [runKey, mode]);

@@ -41,7 +41,7 @@ export interface LocalPlay {
   elapsedMs: number;
   /** Sudden death stage now (shared/timing.ts). */
   stage: number;
-  /** My board topped out. */
+  /** My board topped out, or it stopped because the server counts me out (the reconnect grace ran out). */
   dead: boolean;
 }
 

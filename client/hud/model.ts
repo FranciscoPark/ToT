@@ -148,6 +148,24 @@ export function iAmOut(s: OutState): boolean {
   return !isSpectator(s) && (s.local.dead || myPlace(s) !== null);
 }
 
+/** The link has been down past the grace: the badge's countdown (badgeOf) reads 0 on this same deadline. */
+export function graceOver(c: ClientState['conn'], now: number): boolean {
+  return c.status === 'reconnecting' && c.deadline !== null && now >= c.deadline;
+}
+
+/**
+ * Whether my own board must stop for the rest of this round although it did not top out: the server counted me out
+ * (my place is known), or the link has been down past the grace, so the server counts me out without hearing from me
+ * (decision #25). `wasHeld` is the previous answer: once past the grace it holds through the reconnect (the link is
+ * back before the server's verdict arrives) until the caller passes false on the `resume` snapshot, whose places
+ * then decide. The server's grace may start a little later than mine (it can notice the drop up to a heartbeat
+ * timeout later), so a resume that still lists me alive lets me play on.
+ */
+export function heldOut(wasHeld: boolean, s: Pick<ClientState, 'conn' | 'me' | 'places'>, now: number): boolean {
+  if (isSpectator(s)) return false;
+  return myPlace(s) !== null || wasHeld || graceOver(s.conn, now);
+}
+
 /** After my elimination: how long the KO and my rank stay on my own (dead) board before the watching layout. */
 export const KO_BEAT_MS = 1800;
 
