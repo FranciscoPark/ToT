@@ -92,7 +92,9 @@
 5. **화면 문구는 모두 i18n 사전에.** 라벨은 문장형, 가운뎃점으로 이은 메타 문자열이나 꾸밈용 점은 쓰지 않는다.
 6. **모든 UI 레인은 PR 전에 Hallmark 감사를 돌린다.** `node ~/.claude/skills/hallmark/scripts/sloplint.mjs <내 파일> --genre playful --scope app`, 그리고 개발 서버를 띄우고 `--render --url http://localhost:<port>/<경로>`. FAIL은 모두 고치고, 결과를 PR 설명에 적는다.
 
-## 9. Hallmark 감사 결과 (디자인 패스, 2026-12-18)
+## 9. Hallmark 감사 결과
+
+### 9.1 디자인 패스 (2026-12-18, 첫 감사)
 
 정적 검사(`sloplint --scope app --genre playful`, tokens.css, app.css, game.css, HomeScreen, RoomScreen, hud/*): **0 FAIL, 0 REFLEX, 0 WARN.** 렌더 검사(1280×800, 1440×900, 1920×1080, 375 전체; `/`, `/?shell=room`, `/?shell=game`, `&overlay=result`, `/?lang=en`, night 테마)도 마지막에 깨끗했다. paper와 neon의 대비는 렌더 대신 `themes.test.ts`가 토큰 단위로 검사한다.
 
@@ -143,3 +145,35 @@
 | 판 틈에 10px 고정값 | 24b(NOTE) | `--space-xs` + 칸 크기 비례 |
 
 남은 것: `app.css` 단독 검사의 REFLEX 26b(":active 없음")는 이 패치 전의 메인에서도 같다(그 시트에는 버튼이 없고 컨트롤은 각 시트가 가짐). 기록하고 넘긴다.
+
+### 9.2 두 번째 감사 (PR #9–#21이 HUD, 대기실, 결과, 로비를 바꾼 뒤)
+
+범위와 장르는 첫 감사와 같다: `sloplint --url <주소> --scope app --genre playful --render`. 린터가 정하는 창 크기는 1280×800, 1440×900, 1920×1080(접힘)이다. 1280×720에서 스크롤이 없는지는 `hud-layout.e2e`가 따로 지킨다. 화면마다 한국어와 영어로 돌렸고, 직접 찍은 1280×720, 1440×900, 1920×1080 스크린숏으로 눈으로도 봤다(가로·세로 스크롤 없음).
+
+화면을 주소 하나로 열 수 있어야 린터가 읽는다. 홈, 대기실, 게임, 매치 결과는 개발 서버의 `/`, `/?shell=room`, `/?shell=game`, `/?shell=results`로, 라운드 결과, 탈락 뒤 관전, 게임 방법 대화상자는 HUD 미리보기 페이지(`/client/hud/preview/index.html?s={"players":4,"phase":"roundEnd"}`, `?s={"players":5,"elapsedMs":40000}&dead=4`, `?view=howto`)로 연다. 끝에 `&lang=en`을 붙이면 영어다. 개발 서버는 `npm run dev:client -- --port <빈 포트>`.
+
+| 화면 | 결과 |
+| --- | --- |
+| 홈 (ko, en) | FAIL 40: `input.lb-input` 테두리가 둘러싼 면 대비 1.66:1 |
+| 대기실 (ko, en) | 같은 FAIL 40 (초대 링크 칸) |
+| 게임 (ko, en) | REFLEX 39b: `button.opp` 높이 374px |
+| 라운드 결과 (ko, en) | REFLEX 39b (같은 상대 판 버튼) |
+| 탈락 뒤 관전 (ko, en) | REFLEX 39b (같은 상대 판 버튼) |
+| 매치 결과 (ko, en) | 깨끗함 |
+| 게임 방법 (ko, en) | 깨끗함 |
+
+처리:
+
+| 지적 | 게이트 | 고침 |
+| --- | --- | --- |
+| 라벨 "홀드"/"다음"이 위 상단 바에서 7px, 아래 칸에서 7px라 바에 매달려 보임 (첫 감사의 REFLEX 71. 지금 린터에서는 잡히지 않지만 간격은 같았다) | 71 | 판 영역 위 여백 +8px, 라벨과 칸 사이 4px. 위 15px 대 아래 4px. `hud-layout.e2e`가 모든 크기에서 위 간격 ≥ 2×아래 간격을 검사 |
+| 홈과 대기실의 입력란 테두리 1.66:1 | 40 | `.lb-input` 테두리를 `--field-edge`로. `field-edge.test.ts`가 규칙을 고정 |
+| 상대 판이 높이 374px의 `button` | 39b | 그대로 둔다(dismissed). 이 버튼은 컨트롤이 아니라 상대 판 한 장이고 높이는 판 그림이다. 눌러서 공격 대상을 고르는 기능이라 버튼이어야 하고, 판을 32–52px로 줄이면 판이 안 보인다 |
+
+화면을 눈으로 보며 새로 알게 된 것(고치지 않음):
+
+- 홈은 `lb-wordmark` 글자 하나뿐이다. §1의 "T 조각, O 조각, T 조각을 칸으로 세운 `ToT` 워드마크"는 로비 레인(#3)이 홈을 다시 만든 뒤 없어졌다. §1, §4의 홈 설명(왼쪽 워드마크, 오른쪽 입력 카드)도 지금 화면과 다르다. 시그니처를 되살릴지는 주인이 정할 일이라 주인에게 보고만 한다.
+- 탈락 뒤 관전과 KO 장면은 타이머(1.8초)가 지나야 관전 화면이 된다. 린터의 첫 창 크기(1280)에서는 KO 장면이, 이후 크기에서는 관전 화면이 읽힌다. 1280×720의 관전 화면은 `hud-watch.e2e`가 지킨다.
+- 이 감사에서 폰, 터치 배치는 다루지 않았다(PC 전용). 좁은 창에서 나빠지지 않는지만 `hud-layout`, `lobby-layout` e2e가 본다.
+
+스크린숏은 `docs/screenshots/`의 기존 파일을 그대로 두고, PR 본문의 전후 1280×720 그림은 `audit-screenshots` 가지에 있다.
