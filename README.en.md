@@ -6,9 +6,39 @@
 **Host:** one person runs `npm install`, then `npm run host`, opens the printed `Same Wi-Fi` address in a browser and creates a room.
 **Friends:** friends on the same Wi-Fi open the invite link the host sends (or that address plus the 4-character room code) and type a nickname.
 
+![A ToT versus match with six players: my board in the middle, five opponents' boards around it, and the incoming-garbage meter at the lower left](docs/screenshots/readme/game-en.png)
+
 Docs: [Rules (RULES)](docs/RULES.en.md) · [Implementation plan (PLAN, Korean)](docs/PLAN.md) · [Balance (BALANCE)](docs/BALANCE.md) · [Review notes (REVIEW)](docs/REVIEW.md) · [Decision log (decision_needed, Korean)](decision_needed.md)
 
 In ToT (working title) clearing lines sends garbage lines to your opponents, and the last player standing wins the round. Everything runs on your own computer, and it runs the same way on Windows, macOS and Linux.
+
+## Screenshots
+
+All pictures are the real game, taken mid-match against bots (`npm run shots` retakes them). The Korean README has the Korean-language versions.
+
+![The waiting room: invite link, six seats and the match settings](docs/screenshots/readme/room-en.png)
+
+**Waiting room.** Room code and invite link, each seat's ready state and send/receive handicaps, wins needed and how attacks pick a target, all on one screen.
+
+![The home screen: nickname, create a room, join with a room code](docs/screenshots/readme/home.png)
+
+**Home.** Type a nickname and create a room, or join with a code a friend sent. (The home screen is shown in Korean; `?lang=en` switches it.)
+
+![The same game screen in three themes, night, paper and neon, side by side](docs/screenshots/readme/themes.png)
+
+**Three themes.** Night, paper and neon, chosen in Settings.
+
+![The watching view after being knocked out: the other five boards, large](docs/screenshots/readme/watching.png)
+
+**After a knock-out.** You keep watching the remaining boards at a larger size until the match ends.
+
+![The round result table with rank, lines sent and wins](docs/screenshots/readme/result.png)
+
+**Result.** Rank, lines sent and wins when a round ends.
+
+<img src="docs/screenshots/readme/phone.png" alt="The game on a phone in portrait (390x844): five opponents on top, my board in the middle, touch buttons below" width="260">
+
+**Phone.** On a phone on the same Wi-Fi the on-screen buttons do the controls.
 
 ## Quick start
 
