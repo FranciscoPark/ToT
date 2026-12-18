@@ -4,6 +4,7 @@ import { send, store, useStore } from '../store/store.ts';
 import { TARGET_MODES, type TargetMode } from '../../shared/index.ts';
 import { badgeOf, elapsedMs, formatClock, iAmOut, myPlace, stageFor, topBarOf, type BadgeVM } from './model.ts';
 import { useTouchUi } from '../play/touchUi.ts';
+import { LeaveButton } from './LeaveDialog.tsx';
 import { useNow } from './useNow.ts';
 import './hud.css';
 
@@ -74,7 +75,7 @@ function Badge({ t }: { t: T }) {
   return <ConnBadge b={badgeOf({ conn }, now)} t={t} />;
 }
 
-/** Room code, round, elapsed time, sudden-death stage, target mode switch, connection badge. */
+/** Room code, round, elapsed time, sudden-death stage, target mode switch, connection badge, leave button. */
 export function TopBar() {
   const { t } = useI18n();
   const room = useStore((s) => s.room);
@@ -106,6 +107,7 @@ export function TopBar() {
       <div className="top-right">
         {vm.modes.length > 1 && (touch ? <ModeCycle modes={vm.modes} mode={vm.mode} t={t} /> : <ModeSwitch modes={vm.modes} mode={vm.mode} t={t} />)}
         <Badge t={t} />
+        <LeaveButton />
       </div>
     </header>
   );

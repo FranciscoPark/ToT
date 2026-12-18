@@ -21,7 +21,7 @@ function Ranking({ rows, t }: { rows: RankRow[]; t: T }) {
         {rows.map((r) => (
           <tr key={r.id} data-me={r.me} data-place={r.place}>
             <td>{r.place}</td>
-            <td>{r.name}</td>
+            <td>{r.name ?? t('hud.leftName')}</td>
             <td>{t('hud.lines', { n: r.sent })}</td>
             <td>{r.wins}</td>
           </tr>

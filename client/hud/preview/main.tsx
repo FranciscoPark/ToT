@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { ConnectionBanner } from '../../app/ConnectionBanner.tsx';
 import { GameScreen } from '../../screens/GameScreen.tsx';
 import { HowToPlayDialog } from '../../lobby/HowToPlay.tsx';
+import { setLeaveOpen } from '../leave.ts';
 import { setLang, type Lang } from '../../i18n/index.ts';
 import { store } from '../../store/store.ts';
 import { applyTheme, setTheme, type ThemeId } from '../../theme/theme.ts';
@@ -48,6 +49,8 @@ if (opts) {
   const place = Number(q.get('dead'));
   if (place) emitTo(store, { t: 'dead', player: 'p1', place, at: Date.now() - 60_000 });
 }
+// ?leave=1: the leave confirmation open on top of the game screen.
+if (q.get('leave')) setLeaveOpen(true);
 
 createRoot(document.getElementById('root')!).render(
   q.get('view') === 'howto' ? (
