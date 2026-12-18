@@ -96,4 +96,71 @@ await test('no overlap or cut-off for 2-6 players at 1280x720, 1366x768, 1920x10
   }
   assert(failures.length === 0, `\n${failures.join('\n')}`);
 });
+
+// The frame around the card I aim at (outline) and the red hit frame around the card that just hit me are painted outside
+// the board box; neither may touch the nickname above it. Painted extent = outline (width + offset) and the hit frame's own
+// box plus its glow (box-shadow spread), measured in the page; the nickname needs >= 2px of clear space above that.
+function nameClearance() {
+  const bad = [];
+  const cards = document.querySelectorAll('.opp, .spec');
+  let framed = 0;
+  let hits = 0;
+  for (const card of cards) {
+    const name = card.querySelector('.opp-name');
+    const frame = card.querySelector('.opp-frame');
+    if (!name || !frame) continue;
+    const fb = frame.getBoundingClientRect();
+    if (fb.width === 0) continue; // the other layout's cards are display:none
+    const label = card.querySelector('.spec-head')?.lastElementChild ?? name; // watching: the last line of the caption
+    const nb = label.getBoundingClientRect();
+    const cs = getComputedStyle(frame);
+    let top = fb.top;
+    if (cs.outlineStyle !== 'none') {
+      const ext = parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+      top = Math.min(top, fb.top - ext);
+      if (card.dataset.target === 'true') framed++;
+    }
+    const hit = frame.querySelector('.opp-hit');
+    if (hit) {
+      hits++;
+      const hb = hit.getBoundingClientRect();
+      const shadow = getComputedStyle(hit).boxShadow; // an inset glow stays inside the board
+      const spread = /inset/.test(shadow) ? 0 : Math.max(0, ...(shadow.match(/-?[\d.]+px/g) ?? []).slice(3, 4).map(parseFloat));
+      top = Math.min(top, hb.top - spread);
+    }
+    const clear = top - nb.bottom;
+    if (clear < 2) bad.push(`${name.textContent}: only ${Math.round(clear * 10) / 10}px between the nickname and the frame (${card.dataset.target === 'true' ? 'target' : hit ? 'hit' : 'plain'})`);
+  }
+  return { bad, framed, hits };
+}
+
+await test('nickname clears the target and hit frames: 2-6 players, playing and watching, 1280x720 1440x900 1920x1080', async () => {
+  const failures = [];
+  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080]]) {
+    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    await page.goto(url);
+    await page.waitForSelector('[data-testid="top-bar"]');
+    for (const players of [2, 3, 4, 5, 6]) {
+      for (const view of ['playing', 'watching']) {
+        const targets = Object.fromEntries([['p1', 'p2'], ...Array.from({ length: players - 1 }, (_, i) => [`p${i + 2}`, 'p1'])]);
+        await page.evaluate((o) => window.__hud.apply(o), { players, longNames: players % 2 === 0, elapsedMs: 40_000, pending: 4, targets });
+        if (view === 'watching') {
+          await page.evaluate(() => window.__hud.emit({ t: 'dead', player: 'p1', place: 2, at: Date.now() - 60_000 }));
+          await page.waitForSelector('[data-testid="own-card"]');
+        } else {
+          await page.waitForSelector('[data-testid="playfield"] canvas');
+          await page.evaluate((from) => window.__hud.emit({ t: 'garbage', id: 1, lines: 2, hole: 3, from }), 'p2');
+          await page.waitForSelector('[data-testid="opp-hit"]', { state: 'attached' });
+        }
+        await page.waitForTimeout(150);
+        const r = await page.evaluate(nameClearance);
+        if (view === 'playing' && !(r.framed > 0 && r.hits > 0)) failures.push(`${w}x${h} ${players}p playing: scenario shows ${r.framed} target and ${r.hits} hit frames (test setup broken)`);
+        if (r.bad.length) failures.push(`${w}x${h} ${players}p ${view}: ${r.bad.join('; ')}`);
+        if (players === 6) await screenshot(page, `nickname-clear-${w}x${h}-${view}`);
+      }
+    }
+    await page.close();
+  }
+  assert(failures.length === 0, `\n${failures.join('\n')}`);
+});
 await done();

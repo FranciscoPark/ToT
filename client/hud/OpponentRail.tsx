@@ -38,6 +38,7 @@ function CardView({ o, t, selectable, hitN = 0 }: { o: OpponentVM; t: T; selecta
     <button
       type="button"
       className="opp"
+      data-slot="opponent-card"
       data-testid={`opp-${o.name}`}
       data-target={o.isTarget}
       data-targets-me={o.targetsMe}

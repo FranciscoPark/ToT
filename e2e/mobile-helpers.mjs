@@ -255,6 +255,13 @@ export async function layoutReport(page, { opponents = 5, touch = true } = {}) {
         out.modeCycle = m;
         inView('mode-cycle', m);
         if (m.h < 44 || m.w < 44) bad(`mode-cycle is ${Math.round(m.w)}x${Math.round(m.h)} (< 44)`);
+        // It must sit inside the top bar with a little room (2 px) above and below, not fill it edge to edge.
+        const barEl = document.querySelector('.top-bar');
+        if (barEl) {
+          const bar = rect(barEl);
+          const rule = parseFloat(getComputedStyle(barEl).borderBottomWidth) || 0;
+          if (m.y < bar.y + 2 - 0.5 || m.b > bar.b - rule - 2 + 0.5) bad(`mode-cycle [${Math.round(m.y)},${Math.round(m.b)}] has less than 2 px of room in the top bar [${Math.round(bar.y)},${Math.round(bar.b - rule)}]`);
+        }
         for (const c of cards) if (hit(c, m)) bad(`${c.name} overlaps mode-cycle`);
         for (const b of btns) if (hit(b, m)) bad(`${b.name} overlaps mode-cycle`);
       }
