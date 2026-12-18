@@ -69,6 +69,41 @@ await test('duplicate nickname is rejected next to the name field, and a new nam
   await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 3);
 });
 
+await test('a nickname held for a disconnected player says so, and reopening the closed tab (saved session) gets the seat back', async () => {
+  const ghost = await newPlayer('ghost');
+  await ghost.goto(link);
+  await ghost.fill('[data-testid="name-input"]', 'Ghost');
+  await ghost.click('[data-testid="join"]');
+  await ghost.waitForSelector('[data-testid="room"]');
+  const saved = await ghost.evaluate(() => sessionStorage.getItem('tot.session'));
+  assert(saved, 'the seat token is in sessionStorage');
+  await ghost.context().close();
+  // A fresh tab with the same nickname: the seat is held, and the message explains why.
+  const retry = await newPlayer('retry');
+  await retry.goto(link);
+  let msg = '';
+  for (let i = 0; i < 20 && !msg.includes('연결이 끊긴'); i++) {
+    await retry.fill('[data-testid="name-input"]', 'Ghost');
+    await retry.click('[data-testid="join"]');
+    await retry.waitForSelector('[data-testid="name-error"][role="alert"]');
+    msg = await text(retry, '[data-testid="name-error"]');
+    if (!msg.includes('연결이 끊긴')) await retry.waitForTimeout(200);
+  }
+  assert(msg.includes('연결이 끊긴') && msg.includes('Ctrl+Shift+T'), `held message: ${msg}`);
+  await screenshot(retry, 'lobby-name-held');
+  await retry.context().close();
+  // Chrome restores sessionStorage when a closed tab is reopened: same token, same seat.
+  const back = await newPlayer('back');
+  await back.addInitScript((v) => sessionStorage.setItem('tot.session', v), saved);
+  await back.goto(link);
+  await back.waitForSelector('[data-testid="room"]');
+  assert((await seatNames(back)).includes('Ghost'), 'back in the Ghost seat');
+  assert((await host.locator('[data-testid="seat"]').count()) === 4, 'no extra seat');
+  await back.click('[data-testid="leave"]');
+  await host.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 3);
+  await back.context().close();
+});
+
 await test('unknown room code and bad nicknames show clear errors', async () => {
   const p = await newPlayer('errors');
   await p.goto(app.url);

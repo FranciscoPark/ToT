@@ -101,7 +101,7 @@ export function createRoomService(getHub: () => Hub, log: (l: string) => void, c
       const code = cleanCode(msg.code);
       const room = code ? rooms.get(code) : undefined;
       if (!room) return s.error('roomNotFound');
-      if (room.nameTaken(name)) return s.error('nameTaken');
+      if (room.nameTaken(name)) return s.error('nameTaken', room.nameHeld(name) ? 'held' : undefined);
       const spectator = room.addMember(s, name, !!msg.spectate);
       s.welcome(room.view(), { spectator, resumed: false });
       room.broadcastRoom();

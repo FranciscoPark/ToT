@@ -21,6 +21,7 @@ export const lobby = {
   'home.seatLost': 'The connection was down too long, so your seat in room {code} was given up.',
   'home.rejoin': 'Join again as a new player',
   'home.toHome': 'Back to home',
+  'home.nameHeld': 'That name is held for a disconnected player. If that is you, reopen the closed tab (Ctrl+Shift+T, Cmd+Shift+T on Mac); otherwise pick another name.',
   'home.sessionExpired': 'Your seat in that room has expired.',
   'home.lost': 'Could not reach the server. Check the address and try again.',
   'home.nameHelp': '1-{max} characters. Shown to everyone in the room.',

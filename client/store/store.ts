@@ -64,7 +64,7 @@ export interface ClientState {
   places: Record<PlayerId, number>;
   roundEnd: ServerMsgOf<'roundEnd'> | null;
   matchEnd: ServerMsgOf<'matchEnd'> | null;
-  lastError: { code: string; at: number } | null;
+  lastError: { code: string; at: number; detail?: string } | null;
   local: LocalPlay;
 }
 
@@ -149,7 +149,7 @@ export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): Client
     case 'matchEnd':
       return { ...s, matchEnd: msg };
     case 'error':
-      return { ...s, lastError: { code: msg.code, at: now } };
+      return { ...s, lastError: { code: msg.code, at: now, ...(msg.detail && { detail: msg.detail }) } };
     case 'pong':
       return s;
   }
