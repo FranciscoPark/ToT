@@ -1,0 +1,104 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { store } from '../../store/store.ts';
+import { TopBar } from '../TopBar.tsx';
+import { LeaveDialog } from '../LeaveDialog.tsx';
+import { escapeOpensLeave, isLeaveOpen, onLeaveOpen, setLeaveOpen } from '../leave.ts';
+import { leaveKind } from '../model.ts';
+import { applyScenario, scenario, type ScenarioOptions } from '../preview/fixtures.ts';
+import type { RoomPhase } from '../../../shared/index.ts';
+
+function load(o: ScenarioOptions) {
+  applyScenario(store, scenario({ ...o, now: Date.now() }));
+}
+const kindNow = () => {
+  const s = store.get();
+  return leaveKind({ me: s.me, places: s.places, local: { dead: s.local.dead }, room: s.room, round: s.round });
+};
+const key = (o: Partial<KeyboardEvent> & { target?: unknown } = {}) =>
+  ({ key: 'Escape', repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: null, ...o }) as Parameters<typeof escapeOpensLeave>[0];
+
+afterEach(() => setLeaveOpen(false));
+
+describe('escapeOpensLeave', () => {
+  it('a plain Escape opens the dialog when none is open', () => {
+    expect(escapeOpensLeave(key(), false)).toBe(true);
+  });
+  it('not when the dialog is already open (that Escape closes it)', () => {
+    expect(escapeOpensLeave(key(), true)).toBe(false);
+  });
+  it('not for other keys, a held Escape, a modifier, or typing in a field', () => {
+    expect(escapeOpensLeave(key({ key: ' ' }), false)).toBe(false);
+    expect(escapeOpensLeave(key({ key: 'Enter' }), false)).toBe(false);
+    expect(escapeOpensLeave(key({ repeat: true }), false)).toBe(false);
+    expect(escapeOpensLeave(key({ ctrlKey: true }), false)).toBe(false);
+    expect(escapeOpensLeave(key({ shiftKey: true }), false)).toBe(false);
+    expect(escapeOpensLeave(key({ target: { tagName: 'INPUT' } }), false)).toBe(false);
+    expect(escapeOpensLeave(key({ target: { tagName: 'BUTTON' } }), false)).toBe(true);
+  });
+});
+
+describe('leave dialog state', () => {
+  it('tells listeners about each change once', () => {
+    const fn = vi.fn();
+    const off = onLeaveOpen(fn);
+    setLeaveOpen(true);
+    setLeaveOpen(true);
+    setLeaveOpen(false);
+    off();
+    setLeaveOpen(true);
+    expect(fn.mock.calls).toEqual([[true], [false]]);
+    expect(isLeaveOpen()).toBe(true);
+  });
+});
+
+describe('leaveKind', () => {
+  it('a player alive in the round (countdown or playing): the round is lost', () => {
+    for (const phase of ['countdown', 'playing'] as RoomPhase[]) {
+      load({ players: 3, phase });
+      expect(kindNow()).toBe('round');
+    }
+  });
+  it('already out, or between rounds: only the seat goes', () => {
+    load({ players: 3, out: { p1: 3 } });
+    expect(kindNow()).toBe('match');
+    load({ players: 3, phase: 'roundEnd' });
+    expect(kindNow()).toBe('match');
+    load({ players: 3 });
+    store.setLocal({ dead: true });
+    expect(kindNow()).toBe('match');
+    store.setLocal({ dead: false });
+  });
+  it('a spectator only stops watching', () => {
+    load({ players: 3, spectator: true });
+    expect(kindNow()).toBe('watch');
+  });
+});
+
+describe('leave UI (rendered)', () => {
+  it('the top bar has the leave button, for players and spectators', () => {
+    load({ players: 3 });
+    expect(renderToStaticMarkup(createElement(TopBar))).toContain('data-testid="leave-open"');
+    load({ players: 3, spectator: true });
+    expect(renderToStaticMarkup(createElement(TopBar))).toContain('data-testid="leave-open"');
+  });
+  it('the dialog shows only while open', () => {
+    load({ players: 3 });
+    expect(renderToStaticMarkup(createElement(LeaveDialog))).toBe('');
+    setLeaveOpen(true);
+    const h = renderToStaticMarkup(createElement(LeaveDialog));
+    expect(h).toContain('role="dialog"');
+    expect(h).toContain('매치에서 나갈까요?');
+    expect(h).toContain('이번 라운드는 탈락으로 처리돼요.');
+    expect(h).toContain('계속하기');
+    expect(h).toContain('나가기');
+  });
+  it('no "out of this round" sentence for a spectator', () => {
+    load({ players: 3, spectator: true });
+    setLeaveOpen(true);
+    const h = renderToStaticMarkup(createElement(LeaveDialog));
+    expect(h).toContain('관전을 그만두고 나갈까요?');
+    expect(h).not.toContain('탈락');
+  });
+});

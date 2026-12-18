@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { type GameState, type GarbageBatch, NEXT_COUNT, type TargetMode, suddenDeathStage, COLS, cellsOf, decodeBoard, encodeBoard, ghostOf } from '../../shared/index.ts';
 import { navigate } from '../app/router.ts';
 import { heldOut, myPlace, resumeKeepsMe } from '../hud/model.ts';
+import { isLeaveOpen, onLeaveOpen } from '../hud/leave.ts';
 import { useI18n } from '../i18n/index.ts';
 import { loadHandling, TARGET_KEYS } from '../settings/handling.ts';
 import { send, store, useStore } from '../store/store.ts';
@@ -280,7 +281,8 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
     const inDialog = (e: KeyboardEvent) => !!(e.target as HTMLElement | null)?.closest?.('.play-over');
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      // The leave dialog is open: no key plays the board, and Space / Enter press its focused button instead.
+      if (isLeaveOpen() || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Enter' && inDialog(e)) return;
       unlockAudio();
       if (e.code === 'KeyM' && !e.repeat) {
@@ -317,6 +319,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       step(true); // apply now, not at the next frame
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (isLeaveOpen()) return; // held keys were let go on opening; Space's keyup presses the focused dialog button
       input.keyUp(e.code, performance.now() - startPerf);
       if (input.handles(e.code)) {
         e.preventDefault();
@@ -324,6 +327,8 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       }
     };
     const onBlur = () => input.releaseAll();
+    // Opening the leave dialog lets go of every held key (its keyup may never reach the board).
+    const offLeave = onLeaveOpen((open) => open && input.releaseAll());
 
     const pickTarget = (i: number) => {
       const s = store.get();
@@ -386,6 +391,7 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      offLeave();
       document.removeEventListener('visibilitychange', onVisible);
       setTouchSink(null);
       offResume();

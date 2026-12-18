@@ -182,6 +182,20 @@ export function outThisRound(s: OutState & Pick<ClientState, 'room'>): boolean {
   return (phase === 'playing' || phase === 'roundEnd') && iAmOut(s);
 }
 
+/**
+ * What leaving the room now costs me, for the leave dialog's wording. 'round': I am still in this round (countdown
+ * or playing), so the server puts me out of it at once. 'match': I hold a seat but am not in a live round (out
+ * already, waiting for the next round, or between rounds). 'watch': I am a spectator.
+ */
+export type LeaveKind = 'round' | 'match' | 'watch';
+
+export function leaveKind(s: OutState & Pick<ClientState, 'room' | 'round'>): LeaveKind {
+  if (isSpectator(s)) return 'watch';
+  const phase = s.room?.phase;
+  const inRound = !!s.me && !!s.round?.players.includes(s.me.id);
+  return (phase === 'countdown' || phase === 'playing') && inRound && !iAmOut(s) ? 'round' : 'match';
+}
+
 /** The boards of a watching layout: live players first (seat order), then the eliminated, best place first. */
 export function watchOrder<T extends { place: number | null }>(list: T[]): T[] {
   const live = list.filter((o) => o.place === null);

@@ -26,6 +26,10 @@
 .conn-badge[data-quality='fair'] .conn-dot, .conn-badge[data-kind='reconnecting'] .conn-dot, .conn-badge[data-kind='connecting'] .conn-dot { background: var(--accent-hi); }
 .conn-badge[data-quality='poor'] .conn-dot, .conn-badge[data-kind='lost'] .conn-dot { background: var(--danger); }
 .conn-badge[data-kind='reconnecting'], .conn-badge[data-kind='lost'] { color: var(--danger); font-weight: var(--weight-strong); }
+.leave-btn { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; padding: var(--space-2xs) var(--space-sm); border: var(--rule) solid var(--field-edge); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text); white-space: nowrap; }
+.leave-btn:hover { background: var(--surface); }
+.leave-btn:active { background: var(--surface-2); }
+.leave-btn:focus-visible { outline: var(--target-width) solid var(--focus); outline-offset: var(--edge); }
 
 /* -- Opponent cards (inside the base's .opponent-rail grid: 2 rows tall, columns flow) ----------------------- */
 /* Same formula as the frame's --opp-size, with room for a two-line nickname above each board. */
@@ -98,6 +102,18 @@
 .ranking td { padding: var(--space-xs) var(--space-sm); text-align: left; }
 .ranking tr[data-place='1'] td { font-weight: var(--weight-display); color: var(--accent); }
 .ranking tr[data-me='true'] td:nth-child(2)::after { content: ' ◀'; color: var(--muted); }
+/* Leave confirmation: above every overlay, the round keeps running behind it. */
+.leave-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-overlay) + 1); display: grid; place-items: center; padding: var(--space-md); background: var(--scrim); }
+.leave-dialog { min-width: 0; width: min(26rem, 100%); box-sizing: border-box; }
+.leave-dialog h2 { margin: 0; font-size: var(--text-xl); }
+.leave-note { margin: var(--space-xs) 0 0; color: var(--muted); }
+.leave-actions { display: flex; gap: var(--space-sm); justify-content: center; margin-top: var(--space-lg); }
+.leave-actions button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: 1; min-height: var(--control-h-lg); padding: 0 var(--space-md); border-radius: var(--radius-sm); font-weight: var(--weight-strong); }
+.leave-actions .leave-stay { border: var(--rule) solid var(--field-edge); color: var(--text); }
+.leave-actions .leave-stay:hover { background: var(--surface-2); }
+.leave-actions .leave-confirm { background: var(--danger); color: var(--danger-ink); }
+.leave-actions button:active { transform: translateY(var(--rule)); }
+.leave-actions button:focus-visible { outline: var(--target-width) solid var(--focus); outline-offset: var(--edge); }
 @media (prefers-reduced-motion: reduce) {
   .hud-count { animation: none; }
 }
@@ -136,6 +152,7 @@
   .top-bar .top-right { margin-left: auto; }
   .top-bar .hud-code, .top-bar [data-testid='clock'] { font-size: var(--text-md); }
   .top-bar:has([data-testid='stage']) .hud-code { display: none; }
+  .leave-btn { min-height: var(--touch-min); min-width: var(--touch-min); justify-content: center; }
   .opp { min-height: var(--touch-min); touch-action: manipulation; -webkit-user-select: none; user-select: none; }
   .opp-key { display: none; }
   .opp-head { justify-content: center; }
@@ -159,6 +176,10 @@
   .game-screen .watch-view { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)) minmax(0, 0.45fr); align-content: center; --spec-w: min(calc(100cqw / (var(--n, 2) + 0.45) - var(--space-lg)), calc((100cqh - 8rem) / 2)); }
   .own-card .spec-head, .own-card .own-card-board { width: calc(var(--spec-w) * 0.45); }
   .ranking th, .ranking td { font-size: var(--text-sm); }
+}
+/* Portrait phones: room for the Leave button once sudden death starts (its chip already hides the room code). */
+@media ((pointer: coarse) or (max-width: 760px)) and (orientation: portrait) {
+  .top-bar:has([data-testid='stage']) [data-testid='round'] { display: none; }
 }
 @media ((pointer: coarse) or (max-width: 760px)) and (orientation: portrait) and (max-height: 700px) {
   .opp-head { display: none; }

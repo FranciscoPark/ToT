@@ -1,4 +1,5 @@
 import { GarbageMeter } from '../hud/GarbageMeter.tsx';
+import { LeaveDialog } from '../hud/LeaveDialog.tsx';
 import { OpponentRail } from '../hud/OpponentRail.tsx';
 import { RoundOverlay } from '../hud/RoundOverlay.tsx';
 import { SpectatorView } from '../hud/SpectatorView.tsx';
@@ -41,6 +42,7 @@ export function GameScreen() {
       <main className="game-center">{watching ? <SpectatorView /> : <PlayField mode="versus" meter={<GarbageMeter />} />}</main>
       {touch && !watching && <TouchControls />}
       <RoundOverlay />
+      <LeaveDialog />
     </div>
   );
 }
