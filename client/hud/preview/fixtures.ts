@@ -19,6 +19,10 @@ export interface ScenarioOptions {
   /** I am a spectator watching this round (my id is `spec`). */
   spectator?: boolean;
   phase?: RoomPhase;
+  /** Room-wide round id (default 3). */
+  round?: number;
+  /** Which round of the match this is; left out, the room view has none (old servers). */
+  matchRound?: number;
   now?: number;
   /** Elapsed ms of the round when phase is playing. */
   elapsedMs?: number;
@@ -70,6 +74,7 @@ export function playerViews(n: number, opts: Pick<ScenarioOptions, 'out' | 'myMo
 export function scenario(o: ScenarioOptions): Scenario {
   const now = o.now ?? Date.now();
   const phase = o.phase ?? 'playing';
+  const roundNo = o.round ?? 3;
   const ids = Array.from({ length: o.players }, (_, i) => `p${i + 1}`);
   const meId = o.spectator ? 'spec' : o.sitOut ? `p${o.players + 1}` : 'p1';
   const startAt = phase === 'countdown' ? now + 2500 : now - (o.elapsedMs ?? 40_000);
@@ -81,13 +86,14 @@ export function scenario(o: ScenarioOptions): Scenario {
     settings,
     players: playerViews(o.players, o),
     spectators: o.spectator ? [{ id: 'spec', name: '관전', connected: true }] : [],
-    round: 3,
+    round: roundNo,
+    matchRound: o.matchRound,
     phaseEndsAt: phase === 'roundEnd' ? now + 4000 : phase === 'countdown' ? startAt : null,
   });
   const msgs: ServerMsg[] = [
     { t: 'welcome', you: meId, token: 'tok', spectator: !!o.spectator, room: room('lobby'), serverNow: now, lanUrls: [], resumed: false, ack: 0 },
     { t: 'room', room: room('lobby') },
-    { t: 'start', round: 3, seed: o.seed ?? 1, startAt, players: ids, settings },
+    { t: 'start', round: roundNo, seed: o.seed ?? 1, startAt, players: ids, settings },
     { t: 'room', room: room(phase) },
   ];
   ids.forEach((id, i) => {
@@ -99,7 +105,7 @@ export function scenario(o: ScenarioOptions): Scenario {
   if (phase === 'roundEnd') {
     msgs.push({
       t: 'roundEnd',
-      round: 3,
+      round: roundNo,
       winner: 'p2',
       standings: ids.map((id, i) => ({ player: id, place: id === 'p2' ? 1 : i + 2 - (i > 1 ? 1 : 0), sent: 10 - i, survivedMs: 90_000 - i * 5000 })),
       wins: Object.fromEntries(ids.map((id, i) => [id, i === 1 ? 2 : i % 2])),

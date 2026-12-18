@@ -78,6 +78,38 @@ await test('6 players: 2 left, 3 right, arrows on those aiming at me, garbage me
   await screenshot(page, 'hud-6p-danger');
 });
 
+await test('controls hint: shown in the countdown of round 1 (with target keys the room allows), gone in round 2', async () => {
+  await apply(page, { players: 3, phase: 'countdown', round: 1 });
+  await page.waitForSelector('[data-testid="countdown"]');
+  const hint = page.locator('[data-testid="versus-hint"]');
+  const text = await hint.innerText();
+  assert(text.includes('Space 하드 드롭') && text.includes('1–5 상대 고르기') && text.includes('0 무작위') && text.includes('9 반격'), `hint: ${text}`);
+  const box = await hint.boundingBox();
+  const board = await page.locator('[data-testid="board-canvas"]').boundingBox();
+  assert(box.y >= board.y + board.height - 1, `hint below the board: hint top ${box.y}, board bottom ${board.y + board.height}`);
+  assert(box.y + box.height <= 720 + 1, 'hint inside the window');
+  await assertFits(page, 'round 1 countdown');
+  await screenshot(page, 'hud-countdown-hint');
+  await apply(page, { players: 3, phase: 'countdown', round: 1, allowed: ['manual'] });
+  const manual = await hint.innerText();
+  assert(manual.includes('1–5') && !manual.includes('무작위') && !manual.includes('반격'), `manual only: ${manual}`);
+  await apply(page, { players: 3, phase: 'playing', round: 1, elapsedMs: 1000 });
+  assert((await count(page, '[data-testid="versus-hint"]')) === 1, 'still up in the first seconds');
+  await apply(page, { players: 3, phase: 'playing', round: 1, elapsedMs: 20_000 });
+  assert((await count(page, '[data-testid="versus-hint"]')) === 0, 'gone later in round 1');
+  await apply(page, { players: 3, phase: 'countdown', round: 2 });
+  await page.waitForSelector('[data-testid="countdown"]');
+  assert((await count(page, '[data-testid="versus-hint"]')) === 0, 'no hint in round 2');
+  // A rematch: the room-wide round id is 7, but it is round 1 of this match. Round 2 of it gets none.
+  await apply(page, { players: 3, phase: 'countdown', round: 7, matchRound: 1 });
+  await page.waitForSelector('[data-testid="versus-hint"]');
+  await apply(page, { players: 3, phase: 'countdown', round: 8, matchRound: 2 });
+  assert((await count(page, '[data-testid="versus-hint"]')) === 0, 'no hint in round 2 of a rematch');
+  // Spectating: the wall of boards, no hint.
+  await apply(page, { players: 3, phase: 'countdown', round: 1, spectator: true });
+  assert((await count(page, '[data-testid="versus-hint"]')) === 0, 'no hint for a spectator');
+});
+
 await test('clicking an opponent and the mode buttons send target messages', async () => {
   await apply(page, { players: 4 });
   await page.evaluate(() => (window.__hud.send.length = 0));

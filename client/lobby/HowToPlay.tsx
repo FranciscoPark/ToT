@@ -109,9 +109,15 @@ export function HowToPlayDialog({ onClose }: { onClose: () => void }) {
               </dd>
             </div>
             <div>
-              <dt>{t('help.targetMode')}</dt>
+              <dt>{t('help.targetRandom')}</dt>
               <dd>
-                <kbd>0</kbd> <kbd>9</kbd>
+                <kbd>0</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>{t('help.targetRetaliate')}</dt>
+              <dd>
+                <kbd>9</kbd>
               </dd>
             </div>
           </dl>
