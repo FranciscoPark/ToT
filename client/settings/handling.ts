@@ -38,12 +38,22 @@ export const RESERVED_KEYS: readonly string[] = ['Escape', 'KeyM', 'Digit0', 'Di
 
 const KEY = 'tot.handling';
 
-/** Drop reserved keys from saved bindings (older versions allowed them); an emptied action gets its default back. */
+/**
+ * Drop reserved keys from saved bindings (older versions allowed them). An emptied action gets the default keys no
+ * other action holds; if there are none, the whole key map goes back to the defaults.
+ */
 function cleanKeys(keys: Record<GameKey, string[]>): Record<GameKey, string[]> {
+  const actions = Object.keys(DEFAULT_HANDLING.keys) as GameKey[];
   const out = { ...keys };
-  for (const action of Object.keys(DEFAULT_HANDLING.keys) as GameKey[]) {
-    const list = Array.isArray(out[action]) ? out[action].filter((c) => typeof c === 'string' && !RESERVED_KEYS.includes(c)) : [];
-    out[action] = list.length ? list : [...DEFAULT_HANDLING.keys[action]];
+  for (const action of actions) {
+    out[action] = Array.isArray(out[action]) ? out[action].filter((c) => typeof c === 'string' && !RESERVED_KEYS.includes(c)) : [];
+  }
+  for (const action of actions) {
+    if (out[action].length) continue;
+    const held = new Set(actions.flatMap((other) => out[other]));
+    const free = DEFAULT_HANDLING.keys[action].filter((c) => !held.has(c));
+    if (!free.length) return Object.fromEntries(actions.map((a) => [a, [...DEFAULT_HANDLING.keys[a]]])) as Record<GameKey, string[]>;
+    out[action] = free;
   }
   return out;
 }

@@ -53,6 +53,14 @@ describe('settings persistence', () => {
     expect(h.dasMs).toBe(120);
   });
 
+  it('a default key another action already holds is not handed out twice on load', () => {
+    g.localStorage!.setItem('tot.handling', JSON.stringify({ keys: { hold: ['KeyM'], cw: ['KeyC'] } }));
+    const h = loadHandling();
+    const all = Object.values(h.keys).flat();
+    expect(new Set(all).size).toBe(all.length);
+    expect(h.keys).toEqual(DEFAULT_HANDLING.keys);
+  });
+
   it('a corrupt stored value falls back to defaults', () => {
     g.localStorage!.setItem('tot.handling', '{nope');
     expect(loadHandling()).toEqual(DEFAULT_HANDLING);
