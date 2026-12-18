@@ -152,6 +152,27 @@ svg {
   bottom: max(var(--space-lg), calc(var(--safe-bottom) + var(--space-sm)));
 }
 
+/*
+ * Phones in a round (same query as client/screens/game.css). Portrait: one line right under the top bar, above the board.
+ * Landscape: the board runs the full height, so the notice shrinks to one small line in the top bar's free middle,
+ * above the first visible board row (the spawn rows are hidden there).
+ */
+@media (pointer: coarse), (max-width: 760px) {
+  .host-notice {
+    width: max-content;
+  }
+  .host-notice[data-place='top'] {
+    top: calc(var(--safe-top) + var(--touch-min) + 3 * var(--space-3xs) + var(--rule));
+  }
+}
+@media ((pointer: coarse) or (max-width: 760px)) and (orientation: landscape) {
+  .host-notice[data-place='top'] {
+    top: calc(var(--safe-top) + var(--space-3xs));
+    padding: var(--space-3xs) var(--space-sm);
+    font-size: var(--text-xs);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

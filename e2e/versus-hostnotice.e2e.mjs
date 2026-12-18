@@ -1,7 +1,7 @@
 // The host drops during a round: everyone left is told on the game screen. The new host gets their own wording
 // ("you are the host now"), the others get the new host's name. Nobody is told on the first view after joining.
 import { assert, done, screenshot, test } from './lib.mjs';
-import { createRoom, joinRoom, readyAndStart, setWins, setup, waitPlaying } from './versus-helpers.mjs';
+import { createRoom, cutSocket, joinRoom, readyAndStart, setWins, setup, waitPlaying } from './versus-helpers.mjs';
 
 const { app, problems, newPlayer } = await setup();
 
@@ -28,6 +28,21 @@ await test('host closes the tab mid-round: the game screen tells the new host an
   await screenshot(third.page, 'host-notice-game');
   // Gone again by itself.
   await third.page.waitForSelector(sel, { state: 'detached', timeout: 8000 });
+});
+
+await test('the notice goes away when the store clears it (resume inside the 4 s), and does not come back', async () => {
+  const ps = [];
+  for (const n of ['Hh', 'Ss', 'Tt']) ps.push(await newPlayer(n));
+  const code = await createRoom(ps[0], app);
+  for (const p of ps.slice(1)) await joinRoom(p, app, code);
+  await ps[0].page.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 3);
+  await ps[0].page.click('[data-testid="leave"]');
+  const sel = '[data-testid="host-notice"]';
+  await ps[2].page.waitForSelector(sel);
+  await cutSocket(ps[2]); // the reconnect brings a welcome, which clears hostChange
+  await ps[2].page.waitForSelector(sel, { state: 'detached', timeout: 3000 });
+  await ps[2].page.waitForTimeout(4500);
+  assert((await ps[2].page.locator(sel).count()) === 0, 'stays gone');
 });
 
 await test("no console or page errors", async () => {
