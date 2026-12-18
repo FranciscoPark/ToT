@@ -57,10 +57,16 @@ export function setLang(lang: Lang): void {
   for (const l of listeners) l();
 }
 
-/** Look a key up (Korean falls back to English, then to the key), fill in `{params}`. */
+/**
+ * Look a key up (Korean falls back to English, then to the key), fill in `{params}`.
+ * Plurals: `{n|player|players}` picks the first form when n is 1, the second otherwise (English only; Korean has no plural).
+ */
 export function translate(lang: Lang, key: string, params?: Params): string {
   let text = DICTS[lang][key] ?? DICTS.en[key] ?? key;
-  if (params) text = text.replace(/\{(\w+)\}/g, (m, name) => (params[name] === undefined ? m : String(params[name])));
+  if (params) {
+    text = text.replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (m, name, one, other) => (params[name] === undefined ? m : Number(params[name]) === 1 ? one : other));
+    text = text.replace(/\{(\w+)\}/g, (m, name) => (params[name] === undefined ? m : String(params[name])));
+  }
   return text;
 }
 
