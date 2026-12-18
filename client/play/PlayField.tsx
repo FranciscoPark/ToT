@@ -257,12 +257,12 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     };
 
-    // A key aimed at a button of the game-over dialog belongs to that button (Enter/Space activate it).
+    // A key aimed at a button of the game-over dialog belongs to that button (Enter activates it; Space stays the hard drop and is not let through).
     const inDialog = (e: KeyboardEvent) => !!(e.target as HTMLElement | null)?.closest?.('.play-over');
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if ((e.code === 'Enter' || e.code === 'Space') && inDialog(e)) return;
+      if (e.code === 'Enter' && inDialog(e)) return;
       unlockAudio();
       if (e.code === 'KeyM' && !e.repeat) {
         setMuted(!isMuted());
@@ -298,7 +298,6 @@ export function PlayField({ mode, meter }: PlayFieldProps) {
       step(true); // apply now, not at the next frame
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && inDialog(e)) return; // the button activates on Space keyup
       input.keyUp(e.code, performance.now() - startPerf);
       if (input.handles(e.code)) {
         e.preventDefault();

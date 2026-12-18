@@ -137,6 +137,24 @@ await test('Escape goes home during a run', async () => {
   await page.waitForFunction(() => location.pathname === '/', null, { timeout: 3000 });
 });
 
+await test('Space pressed right after game over does not restart or leave (panel and stats stay)', async () => {
+  await open(99);
+  for (let i = 0; i < 40; i++) {
+    if (await page.$('[data-testid="practice-over"]')) break;
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(25);
+  }
+  await page.waitForSelector('[data-testid="practice-over"]', { state: 'visible', timeout: 5000 });
+  const before = await page.$eval('[data-testid="practice-over"]', (el) => el.textContent);
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(40);
+  }
+  assert(await page.$('[data-testid="practice-over"]'), 'panel still shown');
+  assert(new URL(page.url()).pathname === '/practice', 'still on /practice');
+  assert((await page.$eval('[data-testid="practice-over"]', (el) => el.textContent)) === before, 'stats unchanged');
+});
+
 await test('after game over, Tab then Enter on the home button goes home (not a restart)', async () => {
   await open(99);
   for (let i = 0; i < 40; i++) {
