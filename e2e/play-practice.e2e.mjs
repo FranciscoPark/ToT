@@ -66,6 +66,26 @@ await test('holding left slides the piece to the wall (DAS then ARR)', async () 
   await screenshot(page, 'play-practice-start');
 });
 
+await test('DAS still repeats when the page has been open a while before the round (decision_needed 32)', async () => {
+  // The bug: key presses were stamped with the page clock and polled with the round clock, so after some seconds in
+  // the lobby a held key moved one cell and never repeated. Reach practice from the home screen (same page, no reload)
+  // after 6 s, then the slide to the wall must take about DAS + 9 x ARR, far less than those 6 s.
+  await page.goto(app.url);
+  await page.waitForSelector('[data-testid="practice"]', { state: 'visible' });
+  await page.waitForFunction(() => performance.now() > 6000, null, { timeout: 15000, polling: 200 });
+  await page.click('[data-testid="practice"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="playfield"]')?.dataset.x !== undefined);
+  await page.locator('body').click();
+  const x0 = await num('x');
+  assert(x0 > 0, `piece should start away from the wall, x=${x0}`);
+  await page.keyboard.down('ArrowLeft');
+  try {
+    await page.waitForFunction(() => document.querySelector('[data-testid="playfield"]').dataset.x === '0', null, { timeout: 2500 });
+  } finally {
+    await page.keyboard.up('ArrowLeft');
+  }
+});
+
 await test('real key presses clear lines (checked against the engine every piece)', async () => {
   await open();
   let g = createGame({ seed: SEED });
