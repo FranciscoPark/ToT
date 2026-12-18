@@ -19,6 +19,7 @@ import {
   type Transport,
   WS_PATH,
 } from '../../shared/index.ts';
+import { LeaveCourier } from './leaveCourier.ts';
 
 /*
  * The one connection to the game server. Owns the socket, the reliable channel (shared/reliable.ts), the heartbeat
@@ -70,7 +71,20 @@ export interface ConnectionOptions {
   clock?: Clock;
   /** Where the resume token lives (default sessionStorage: one seat per tab, survives a reload). */
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  /**
+   * Where leaves not yet delivered live (leaveCourier.ts). Default localStorage, so a leave pressed offline still goes
+   * out from a new tab after this one was closed; when `storage` is given and this is not, the same one.
+   */
+  leaveStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
 }
+
+/** How long leave() waits for the server to ack its `leave` before handing it to the courier. */
+const LEAVE_ACK_MS = 1000;
+/**
+ * How long join() waits for a pending leave of the same room to settle before it opens its socket. Past it the leave
+ * is dropped and the join goes ahead (and takes the held seat over by nickname, decision #33).
+ */
+export const LEAVE_HOLD_MS = 3000;
 
 const TOKEN_KEY = 'tot.session';
 /** The reliable stream (sequence numbers, unacked attacks/dead/...) so a page reload resends what was in flight. */
@@ -116,12 +130,20 @@ export class Connection {
   private readonly url: string;
   private readonly connectFn: (url: string) => Transport;
   private readonly storage: ConnectionOptions['storage'];
+  /** Delivers leaves pressed while the link was down, on sockets of its own (never through this one's handlers). */
+  private readonly courier: LeaveCourier;
+  /** A join waiting for a leave of the same room (holdForLeave): cancels the wait. */
+  private hold: (() => void) | null = null;
 
   constructor(opts: ConnectionOptions = {}) {
     this.clock = opts.clock ?? realClock;
     this.url = opts.url ?? defaultUrl();
     this.connectFn = opts.connect ?? browserSocket;
     this.storage = opts.storage === undefined ? safeSessionStorage() : opts.storage;
+    const leaveStorage = opts.leaveStorage !== undefined ? opts.leaveStorage : opts.storage !== undefined ? opts.storage : safeLocalStorage();
+    this.courier = new LeaveCourier({ connect: () => this.connectFn(this.url), clock: this.clock, storage: leaveStorage });
+    // Leaves from before a reload (or from a closed tab) go out once this page is up.
+    this.clock.setTimeout(() => this.courier.flush(), 0);
     try {
       const saved = this.storage?.getItem(TOKEN_KEY);
       if (saved) this.session = JSON.parse(saved);
@@ -204,6 +226,8 @@ export class Connection {
   }
 
   create(name: string): void {
+    this.hold?.();
+    this.courier.flush();
     this.lost = null;
     this.wrongBuild = false;
     this.replaced = null;
@@ -213,12 +237,43 @@ export class Connection {
   }
 
   join(code: string, name: string, spectate?: boolean): void {
+    this.hold?.();
+    this.courier.flush();
     this.lost = null;
     this.wrongBuild = false;
     this.replaced = null;
     if (this.session && this.session.code !== code) this.forgetSession();
     this.intent = { t: 'join', code, name, spectate };
-    this.open();
+    if (!this.holdForLeave(code)) this.open();
+  }
+
+  /**
+   * The player left this room while the link was down and now joins it again before that leave reached the server.
+   * The leave wins (owner, 2026-12-18: 나가기를 누르면 자리는 바로 비우기): wait until the courier has delivered it,
+   * or learnt the seat is gone (badToken/roomNotFound/expired), then join as a new player in a fresh seat; the left
+   * seat's wins are gone with it. Joining at once would race the courier, whose token resume marks the seat
+   * connected for a moment, and the name join would hear a plain nameTaken.
+   * The wait is bounded (LEAVE_HOLD_MS): if the leave has not settled by then (the courier cannot reach the server),
+   * the pending leave is dropped and the join goes ahead, so it takes the held seat over by nickname (decision #33).
+   * A pending leave for another room never delays a join.
+   */
+  private holdForLeave(code: string): boolean {
+    if (!this.courier.hasPending(code)) return false;
+    if (this.state.status !== 'connecting') this.setState({ ...this.state, status: 'connecting' });
+    const go = (timedOut: boolean) => {
+      cancel();
+      if (timedOut) this.courier.drop(code);
+      if (this.intent?.t === 'join' && this.intent.code === code) this.open();
+    };
+    const off = this.courier.onChange(() => !this.courier.hasPending(code) && go(false));
+    const timer = this.clock.setTimeout(() => go(true), LEAVE_HOLD_MS);
+    const cancel = () => {
+      off();
+      this.clock.clearTimeout(timer);
+      if (this.hold === cancel) this.hold = null;
+    };
+    this.hold = cancel;
+    return true;
   }
 
   /** Re-enter the saved session after a page reload. */
@@ -244,6 +299,7 @@ export class Connection {
    * back by the same resume path as any other reconnect; nothing here gives up or drops a session.
    */
   wake(): void {
+    this.courier.flush();
     if (!this.intent || !this.session) return;
     if (!this.transport) {
       if (this.state.status === 'reconnecting') this.open();
@@ -257,17 +313,49 @@ export class Connection {
     }
   }
 
-  /** Leave the room for good. */
+  /**
+   * Leave the room for good. The seat is given up at once even when the link is down (owner decision 2026-12-18):
+   * on a live link the `leave` goes out here and the socket closes once the server acked it; with no live link, or
+   * no ack within LEAVE_ACK_MS, the courier delivers it on a socket of its own when the network is back.
+   */
   leave(): void {
-    if (this.transport?.isOpen) this.send({ t: 'leave' });
+    this.hold?.();
+    const seat = this.session;
+    const t = this.transport;
+    const ch = this.channel;
+    const live = seat && t?.isOpen && ch.attached ? { seat, t } : null;
+    if (live) this.send({ t: 'leave' });
     this.forgetSession();
     this.intent = null;
     this.stopTimers();
-    const t = this.transport;
     this.transport = null;
-    // Let the leave frame go out before closing.
-    this.clock.setTimeout(() => t?.close(), 50);
+    if (live) {
+      let over = false;
+      const settle = (acked: boolean) => {
+        if (over) return;
+        over = true;
+        this.clock.clearTimeout(timer);
+        live.t.close();
+        if (!acked) this.courier.add(live.seat);
+      };
+      const timer = this.clock.setTimeout(() => settle(false), LEAVE_ACK_MS);
+      // Only the ack matters now; nothing from this socket reaches the handlers any more.
+      live.t.onMessage((d) => {
+        ch.receive(d);
+        if (ch.unacked === 0) settle(true);
+      });
+      live.t.onClose(() => settle(ch.unacked === 0));
+    } else {
+      t?.close();
+      ch.detach();
+      if (seat) this.courier.add(seat);
+    }
     this.setState({ status: 'idle', rttMs: this.state.rttMs, deadline: null });
+  }
+
+  /** Leaves pressed with the link down that the server has not heard yet (leaveCourier.ts). */
+  get pendingLeaves(): { code: string; name: string }[] {
+    return this.courier.pending.map((p) => ({ code: p.code, name: p.name }));
   }
 
   on<T extends ServerMsgType>(type: T, fn: Handler<T>): () => void {
@@ -525,6 +613,14 @@ function defaultUrl(): string {
 function safeSessionStorage(): Storage | null {
   try {
     return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
     return null;
   }
