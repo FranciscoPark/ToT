@@ -219,7 +219,7 @@ await test('host leaves: the host badge moves to the next player', async () => {
   await guest.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 2);
   assert((await hostName(guest)) === 'Jun', `host is ${await hostName(guest)}`);
   assert((await guest.locator('[data-testid="start"]').count()) === 1, 'Jun now has the start button');
-  assert((await third.locator('[data-testid="toast"]').count()) === 1, 'others are told');
+  assert((await third.locator('[data-testid="host-notice"]').count()) === 1, 'others are told');
   await screenshot(guest, 'lobby-host-moved');
 });
 

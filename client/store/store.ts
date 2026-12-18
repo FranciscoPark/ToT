@@ -65,7 +65,22 @@ export interface ClientState {
   roundEnd: ServerMsgOf<'roundEnd'> | null;
   matchEnd: ServerMsgOf<'matchEnd'> | null;
   lastError: { code: string; at: number; detail?: string } | null;
+  /**
+   * The host badge moved to someone else while I was in the room (the host left or dropped). Lives here, not in a
+   * screen, so it survives lobby -> game -> results. Never set by the first room view after joining or resuming.
+   */
+  hostChange: HostChange | null;
   local: LocalPlay;
+}
+
+export interface HostChange {
+  from: PlayerId;
+  to: PlayerId;
+  /** The new host's name, empty if the room view no longer lists them. */
+  name: string;
+  /** The new host is me. */
+  self: boolean;
+  at: number;
 }
 
 const EMPTY_LOCAL: LocalPlay = { pending: 0, elapsedMs: 0, stage: 0, dead: false };
@@ -85,6 +100,7 @@ export function initialState(): ClientState {
     roundEnd: null,
     matchEnd: null,
     lastError: null,
+    hostChange: null,
     local: EMPTY_LOCAL,
   };
 }
@@ -93,12 +109,18 @@ export function initialState(): ClientState {
 export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): ClientState {
   switch (msg.t) {
     case 'welcome':
-      return { ...s, me: { id: msg.you, spectator: msg.spectator }, room: msg.room, lanUrls: msg.lanUrls, lastError: null };
+      return { ...s, me: { id: msg.you, spectator: msg.spectator }, room: msg.room, lanUrls: msg.lanUrls, lastError: null, hostChange: null };
     case 'room': {
       // Seat <-> spectators moves (spectate message, a seat freed) only show in the room view.
       const spectator = s.me ? !msg.room.players.some((p) => p.id === s.me!.id) : false;
       const me = s.me && s.me.spectator !== spectator ? { ...s.me, spectator } : s.me;
-      const next = { ...s, room: msg.room, me };
+      let hostChange = s.hostChange;
+      const was = s.room?.hostId;
+      if (was && was !== msg.room.hostId) {
+        const host = [...msg.room.players, ...msg.room.spectators].find((p) => p.id === msg.room.hostId);
+        hostChange = { from: was, to: msg.room.hostId, name: host?.name ?? '', self: msg.room.hostId === s.me?.id, at: now };
+      }
+      const next = { ...s, room: msg.room, me, hostChange };
       // Back in the lobby: the last round's state is over.
       if (msg.room.phase === 'lobby' && s.room?.phase !== 'lobby') return { ...next, round: null, boards: {}, places: {}, garbageInbox: [], roundEnd: null, ownBoard: null };
       return next;

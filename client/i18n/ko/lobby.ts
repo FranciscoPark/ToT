@@ -82,7 +82,6 @@ export const lobby: Record<keyof typeof en, string> = {
   'room.readyHint': '준비하지 않으면 이번 매치는 관전해요.',
   'room.waitHost': '방장이 시작하기를 기다리는 중.',
   'room.spectating': '빈 자리가 없어서 관전 중이에요.',
-  'room.hostMoved': '이제 {name} 님이 방장이에요.',
   'results.title': '매치 결과',
   'results.winner': '{name} 님이 매치 우승',
   'results.rank': '순위',
