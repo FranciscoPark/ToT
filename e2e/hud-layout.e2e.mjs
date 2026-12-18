@@ -57,6 +57,16 @@ function inspect() {
     if (r.bottom > vh + 1) bad.push(`own board runs off the bottom (${Math.round(r.bottom)} > ${vh})`);
     if (r.height / (r.width / 10) < 20) bad.push(`own board shows fewer than 20 rows (${(r.height / (r.width / 10)).toFixed(1)})`);
   }
+  // "Hold"/"Next" labels head the slot below them: at least twice the room above (to the bar) as below (to the slot).
+  if (bar) {
+    const barBottom = bar.getBoundingClientRect().bottom;
+    document.querySelectorAll('.playfield-label').forEach((l) => {
+      const r = l.getBoundingClientRect();
+      const below = l.nextElementSibling.getBoundingClientRect().top - r.bottom;
+      const above = r.top - barBottom;
+      if (above < 2 * below) bad.push(`label "${l.textContent}" is nearer the bar than its slot (${Math.round(above)}px above, ${Math.round(below)}px below)`);
+    });
+  }
   // Opponent boards: one size for all, and the whole nickname visible.
   const sizes = new Set([...document.querySelectorAll('.opp-frame')].map((e) => Math.round(e.getBoundingClientRect().width)));
   if (sizes.size > 1) bad.push(`opponent boards differ in size: ${[...sizes]}`);
