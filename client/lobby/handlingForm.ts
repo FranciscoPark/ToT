@@ -1,4 +1,4 @@
-import { DEFAULT_HANDLING, type GameKey, type Handling, TARGET_KEYS } from '../settings/handling.ts';
+import { DEFAULT_HANDLING, type GameKey, type Handling, RESERVED_KEYS } from '../settings/handling.ts';
 
 /*
  * Pure logic behind the settings screen: value ranges for DAS/ARR/SDF, and key (re)binding rules. Keys are
@@ -33,9 +33,9 @@ export function setNumber(h: Handling, field: 'dasMs' | 'arrMs' | 'sdf', value: 
   return clampHandling({ ...h, [field]: value });
 }
 
-/** Codes that cannot be bound: Escape (cancel) and the fixed target keys 1-5. */
+/** Codes that cannot be bound: Escape (cancel), M (mute), 0/9 (target mode) and the fixed target keys 1-5. */
 export function isReservedKey(code: string): boolean {
-  return code === 'Escape' || (TARGET_KEYS as readonly string[]).includes(code);
+  return RESERVED_KEYS.includes(code);
 }
 
 export type BindResult =
