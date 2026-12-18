@@ -467,6 +467,61 @@ describe('Connection', () => {
     expect(hub.sessionCount).toBe(1);
   });
 
+  /*
+   * "Duplicate tab" copies sessionStorage: two tabs hold one token. Each tab's home screen resumes a saved session by
+   * itself when it lands there. The tab that was replaced must not have one any more, or the two tabs take the seat
+   * from each other forever (54 sockets in 6 s in a real browser).
+   */
+  it('replaced: that tab forgets its session, nothing resumes it by itself; takeBack() moves the seat once', () => {
+    const { clock, net, hub } = setup();
+    const storage = fakeStorage();
+    const a = client(net, clock, storage);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const id = (a.welcomes()[0] as { you: string }).you;
+    // What HomeScreen does when a tab lands on home: resume a saved session.
+    const home = (tab: ReturnType<typeof client>) =>
+      tab.conn.onState((s) => s.status === 'idle' && clock.setTimeout(() => tab.conn.savedSession && tab.conn.resume(), 0));
+    home(a);
+    const b = client(net, clock, storage);
+    home(b);
+    expect(b.conn.resume()).toBe(true);
+    clock.advance(500);
+    expect(b.conn.state.status).toBe('connected');
+    expect(a.conn.state.status).toBe('idle');
+    expect(a.conn.savedSession).toBeNull();
+    expect(a.conn.replacedRoom).toEqual({ code: b.lastRoom()!.code, name: 'Ann' });
+    expect(a.conn.resume()).toBe(false);
+    const joins = net.connectAt.length;
+    clock.advance(30_000);
+    expect(net.connectAt.length).toBe(joins);
+    expect(a.welcomes()).toHaveLength(1);
+    expect(b.conn.state.status).toBe('connected');
+
+    // The player asks for the seat back in the first tab: it moves once, and now the other tab stops the same way.
+    expect(a.conn.takeBack()).toBe(true);
+    expect(a.conn.replacedRoom).toBeNull();
+    clock.advance(500);
+    expect(a.conn.state.status).toBe('connected');
+    expect(a.welcomes().at(-1)).toMatchObject({ you: id, resumed: true });
+    expect(b.conn.state.status).toBe('idle');
+    expect(b.conn.savedSession).toBeNull();
+    expect(b.conn.replacedRoom).toMatchObject({ name: 'Ann' });
+    const joins2 = net.connectAt.length;
+    clock.advance(30_000);
+    expect(net.connectAt.length).toBe(joins2);
+    expect(a.conn.state.status).toBe('connected');
+    expect(hub.sessionCount).toBe(1);
+    expect(a.lastRoom()!.players).toHaveLength(1);
+    // Reliable messages still flow after the move.
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(200);
+    expect(a.lastRoom()!.players[0].ready).toBe(true);
+    // Going on without the room drops the token held for takeBack.
+    b.conn.dismissReplaced();
+    expect(b.conn.takeBack()).toBe(false);
+  });
+
   it('an unknown token -> lost and the saved session is cleared', () => {
     const { clock, net } = setup();
     const storage = fakeStorage();

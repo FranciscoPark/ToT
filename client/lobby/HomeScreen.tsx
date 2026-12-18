@@ -31,11 +31,11 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   const [name, setName] = useState(loadName);
   const [typedCode, setTypedCode] = useState(joinCode ?? '');
   const [pending, setPending] = useState<Pending | null>(null);
-  const [shown, setShown] = useState<Shown | null>(() => {
-    const e = store.get().lastError;
-    return e?.code === 'replaced' ? { field: 'form', code: e.code } : null;
-  });
+  const [shown, setShown] = useState<Shown | null>(null);
   const mountedAt = useRef(Date.now());
+  // Another tab with this tab's token took the seat (e.g. "Duplicate tab"): say so, and offer to take it back here.
+  // Never resumed by itself (the saved session is gone), or the two tabs would take the seat from each other forever.
+  const [replaced, setReplaced] = useState(() => conn.replacedRoom);
   // The room whose seat was given up after the link stayed down: offered for a rejoin below.
   const [lostRoom, setLostRoom] = useState<{ code: string; name: string } | null>(null);
   const [offerSpectate, setOfferSpectate] = useState(false);
@@ -58,6 +58,8 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
 
   // A saved session (reload inside a room): rejoin it, the room screen takes over on welcome.
   useEffect(() => {
+    // The `replaced` error that brought this tab here is told by the panel below, not again on every visit home.
+    if (store.get().lastError?.code === 'replaced') store.clearError();
     if (resuming && status === 'idle') conn.resume();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -65,6 +67,14 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   // The server refused something we sent: show it at the right field and reset the half-open connection.
   useEffect(() => {
     if (!lastError || lastError.at < mountedAt.current) return;
+    if (lastError.code === 'replaced') {
+      // Taken over while resuming here: the panel says it, nothing more to reset.
+      store.clearError();
+      setResuming(false);
+      setPending(null);
+      setReplaced(conn.replacedRoom);
+      return;
+    }
     if (lastError.at < (pending?.at ?? Infinity)) {
       if (resuming) {
         setResuming(false);
@@ -82,6 +92,7 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
 
   const submit = (kind: 'create' | 'join', spectate = false) => {
     setShown(null);
+    setReplaced(null);
     setOfferSpectate(false);
     const n = checkName(name);
     if (!n.ok) {
@@ -112,6 +123,18 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
     setPending({ at: Date.now(), spectate });
     conn.join(lostRoom.code, lostRoom.name, spectate || undefined);
     setLostRoom(null);
+  };
+
+  const takeBack = () => {
+    store.clearError();
+    setShown(null);
+    setReplaced(null);
+    if (conn.takeBack()) setResuming(true);
+  };
+
+  const dismissReplaced = () => {
+    conn.dismissReplaced();
+    setReplaced(null);
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -163,6 +186,23 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
                 {t('home.joinAsSpectator')}
               </button>
               <button type="button" className="lb-btn ghost" data-testid="lost-home" onClick={() => setLostRoom(null)}>
+                {t('home.toHome')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {replaced && (
+          <div className="lost-panel" role="alert" data-testid="replaced-panel">
+            <p>
+              <strong>{t('home.replaced', { code: replaced.code })}</strong>
+            </p>
+            <p className="muted">{t('home.replacedHint')}</p>
+            <div className="lost-actions">
+              <button type="button" className="lb-btn primary" data-testid="take-back" onClick={takeBack}>
+                {t('home.takeBack')}
+              </button>
+              <button type="button" className="lb-btn ghost" data-testid="replaced-home" onClick={dismissReplaced}>
                 {t('home.toHome')}
               </button>
             </div>
