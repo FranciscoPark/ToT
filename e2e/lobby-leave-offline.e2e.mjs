@@ -2,7 +2,7 @@
 // the server on a socket of its own and the seat is freed at once, instead of held for the rest of the match. The
 // room view does not flash back on the leaving player's screen, and the name is free for a new player.
 import { assert, done, screenshot, test } from './lib.mjs';
-import { blockSocket, createRoom, cutSocket, joinRoom, setup, sleep } from './versus-helpers.mjs';
+import { blockSocket, createRoom, cutSocket, joinRoom, readyAndStart, setup, sleep, waitPlaying } from './versus-helpers.mjs';
 
 const { app, newPlayer, problems } = await setup();
 const host = await newPlayer('Mira');
@@ -42,11 +42,34 @@ await test('the network is back: the seat disappears for the host, Bob stays hom
   await screenshot(host.page, 'lobby-leave-offline');
 });
 
+let bob2;
 await test('the name is free again: a new player called Bob gets a seat', async () => {
-  const bob2 = await newPlayer('Bob');
+  bob2 = await newPlayer('Bob');
   await joinRoom(bob2, app, code);
   await host.page.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 2);
   assert(JSON.stringify(await seats(host)) === JSON.stringify(['Bob', 'Mira']), `new Bob seated: ${await seats(host)}`);
+});
+
+// The same from the game screen (leave button from #47): mid-round, offline, confirmed. Once the network is back the
+// seat is freed at once (Bob is out of the round), not held to the end of the match.
+await test('mid-round: Bob loses the network and leaves from the game screen; back online, his seat is gone', async () => {
+  await readyAndStart(host, [host, bob2]);
+  await waitPlaying(host);
+  await waitPlaying(bob2);
+  await blockSocket(bob2, true);
+  await cutSocket(bob2);
+  await host.page.waitForSelector('[data-testid="opp-Bob"][data-offline="true"]', { timeout: 10_000 });
+  await bob2.page.click('[data-testid="leave-open"]');
+  await bob2.page.click('[data-testid="leave-confirm"]');
+  await bob2.page.waitForSelector('[data-testid="home"]');
+  await sleep(1000);
+  assert((await host.page.locator('[data-testid="opp-Bob"]').count()) === 1, 'held while offline');
+  await blockSocket(bob2, false);
+  // Out of the round at once (Mira wins it), and after the result the room has Mira alone.
+  await host.page.waitForFunction(() => !document.querySelector('[data-testid="opp-Bob"]') || document.querySelector('[data-testid="opp-Bob"][data-out="true"]'), null, { timeout: 10_000 });
+  await host.page.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 1, null, { timeout: 30_000 });
+  assert(JSON.stringify(await seats(host)) === JSON.stringify(['Mira']), `only Mira: ${await seats(host)}`);
+  assert((await bob2.page.locator('[data-testid="home"]').count()) === 1, 'Bob stays home');
   assert(problems.length === 0, problems.join('\n'));
 });
 await done();
