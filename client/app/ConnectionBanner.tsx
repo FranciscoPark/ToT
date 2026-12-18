@@ -4,7 +4,7 @@ import { useStore } from '../store/store.ts';
 
 /**
  * Shown over every screen while the link is down: "reconnecting 7s"; past the grace "out this round, seat held,
- * reconnecting" (the server holds the seat, decision #24); "connection lost" once the server says the seat is gone.
+ * reconnecting" (the server holds the seat, decision #25); "connection lost" once the server says the seat is gone.
  */
 export function ConnectionBanner() {
   const { t } = useI18n();

@@ -256,7 +256,7 @@ describe('Connection', () => {
     net.down = true;
     a.link!.cut();
     clock.advance(RECONNECT_GRACE_MS + 30_000);
-    // Past the grace the server holds the seat (decision #24): still trying, never lost.
+    // Past the grace the server holds the seat (decision #25): still trying, never lost.
     expect(a.conn.state.status).toBe('reconnecting');
     expect(a.conn.state.deadline).not.toBeNull();
     const n = net.connectAt.length;

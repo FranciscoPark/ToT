@@ -135,6 +135,7 @@ npm run bots -- --room 방코드 --count 5 --skill mid
 | `npm install` | 설치(Node 버전도 확인) |
 | `npm run dev` | 게임 서버(5174, 변경 시 재시작)와 Vite 개발 서버(5173, `/ws`는 게임 서버로 전달)를 함께 띄움. http://localhost:5173 을 엽니다. 포트를 바꾸려면 환경 변수 `PORT`(화면)와 `TOT_SERVER_PORT`(서버) |
 | `npm run host` | 빌드한 뒤 한 포트(5173)에서 화면과 서버를 함께 제공. 친구는 출력된 Same Wi-Fi 주소로 접속. 포트는 `npm run host -- --port 8080` |
+| `npm run serve` | 빌드 없이 서버만 띄움(이미 `dist/`가 있을 때) |
 | `npm run typecheck` (= `npm run lint`) | shared, client, server 세 가지 tsconfig로 타입 검사 |
 | `npm test` | 단위 테스트 전부(Vitest) |
 | `npm run test:shared` / `test:server` / `test:client` / `test:sim` | 폴더별 단위 테스트 |

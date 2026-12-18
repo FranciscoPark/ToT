@@ -91,7 +91,7 @@ ToT(가칭)는 친구 2~6명이 방 코드 하나로 모여 겨루는 낙하 블
 1. 방장이 닉네임을 넣고 "방 만들기" → 4자리 코드(헷갈리는 0 O 1 I L 제외)와 초대 링크 `http://<호스트>/r/ABCD`.
 2. 참가자는 링크를 열거나 코드를 입력하고 닉네임을 넣는다. 같은 방에 같은 닉네임은 안 된다(`nameTaken`). 닉네임은 1~12자.
 3. 대기실에서 각자 "준비". 방장은 승수, 허용 공격 방식, T스핀 옵션, 사람별 핸디캡을 정한다.
-4. 준비한 사람이 2명 이상이면 방장이 시작한다. 준비 안 한 사람은 그 라운드를 관전한다. 3초 카운트다운 뒤 모두 같은 서버 시각 `startAt`에 시작한다.
+4. 준비한 사람이 2명 이상이면 방장이 시작한다. 준비 안 한 사람은 그 매치 전체를 관전한다(매치 도중 들어온 사람만 다음 라운드부터 참가, decision_needed 25번). 3초 카운트다운 뒤 모두 같은 서버 시각 `startAt`에 시작한다.
 5. 라운드가 끝나면 순위와 각자 보낸 줄 수를 5초 보여 주고 다음 라운드(같은 참가자, 새 시드).
 6. 누가 승수를 채우면 최종 결과 화면. "다시 하기"를 누른 사람이 준비 상태로 대기실로 돌아가고, 좌석에 앉은 모두가 누르면 바로 새 매치가 시작된다. 방장은 대기실에서 언제든 시작할 수 있다.
 
@@ -116,14 +116,14 @@ ToT(가칭)는 친구 2~6명이 방 코드 하나로 모여 겨루는 낙하 블
 | t | 필드 | 전달 | 보내는 때 |
 | --- | --- | --- | --- |
 | create | name, v | 핸드셰이크 | 방 만들기 |
-| join | code, name, v, token?, ack?, spectate? | 핸드셰이크 | 입장, 재접속(token) |
+| join | code, name, v, token?, ack?, spectate?, fresh?, reload? | 핸드셰이크 | 입장, 재접속(token). 새로고침 뒤에는 `reload`(스트림을 `sessionStorage`에서 복원) 또는 `fresh`(기록 없음) |
 | leave | | 신뢰 | 나가기 |
 | ready | ready | 신뢰 | 준비 버튼 |
 | settings | settings(부분) | 신뢰 | 방장이 설정 변경 |
 | handicap | player, handicap | 신뢰 | 방장이 핸디캡 변경 |
 | start | | 신뢰 | 방장이 시작 |
 | target | mode, player? | 신뢰 | 공격 방식 변경, 숫자 키 |
-| board | cells(136자), pending, pieces, hold | 최신값 | 블록을 고정할 때마다 |
+| board | cells(136자), pending, pieces, hold, gid? | 최신값 | 블록을 고정할 때마다. `gid`는 그때까지 받아 넣은 마지막 방해 줄 id(새로고침 뒤 다시 보낼 줄을 가리는 데 쓴다) |
 | attack | lines, seq | 신뢰 | 상쇄하고 남은 공격이 있을 때 |
 | dead | at | 신뢰 | 판이 막혔을 때 |
 | rematch | | 신뢰 | 결과 화면 "다시 하기" |
@@ -174,7 +174,7 @@ lobby ──start(방장, 준비 2명+)──▶ countdown ──3초──▶ p
 
 - 입장하면 서버가 플레이어 id와 재접속 토큰을 준다(`welcome`). 클라이언트는 `sessionStorage`에 둔다(탭 하나에 자리 하나, 새로고침해도 남음). 닉네임은 신원이 아니다.
 - 새 소켓이 `join {token, ack}`을 보내면 같은 세션(같은 자리, 같은 id)을 넘겨받는다. 예전 소켓은 `error replaced`를 받고 닫힌다.
-- 서버는 `welcome {resumed: true}` 다음에 `resume {round}`로 진행 중인 라운드 전체(시드, 시작 시각, 설정, 생존자, 순위, 대상, 모든 판의 마지막 사본)를 보낸다. 클라이언트는 메모리에 있는 자기 판으로 계속하고, 새로고침해서 메모리가 없으면 서버 사본으로 `restoreGame`(고정한 블록 수와 홀드로 7-bag 위치를 맞춘다)을 한다.
+- 서버는 `welcome {resumed: true}` 다음에 `resume {round}`로 진행 중인 라운드 전체(시드, 시작 시각, 설정, 생존자, 순위, 대상, 모든 판의 마지막 사본)를 보낸다. 클라이언트는 메모리에 있는 자기 판으로 계속하고, 새로고침해서 메모리가 없으면 서버 사본으로 `restoreGame`(고정한 블록 수와 홀드로 7-bag 위치를 맞춘다)을 한다. 새로고침 때는 신뢰 스트림(순번, 확인 안 된 메시지)도 `sessionStorage`의 `tot.stream`에서 이어 받아(`join.reload`) 확인 안 된 공격을 다시 보내고, 서버는 마지막 `board`의 `gid` 뒤에 보낸 방해 줄과 놓친 `roundEnd`/`matchEnd`를 다시 보낸다(`server/rooms/room.ts`의 `redeliver`). 저장소가 막혀 기록이 없으면 `join.fresh`로 들어가 방해 줄만 다시 받는다.
 - 클라이언트 `Connection`이 스스로 다시 연결한다. 대기 250, 500, 1000, 2000ms(이후 2000ms 반복). 10초가 지나도 멈추지 않는다(서버가 자리를 지키므로). 서버가 자리가 없다고 답할 때(`badToken`, `roomNotFound`)만 `lost`가 되고 다시 들어가기를 권한다. 상태는 `connected / reconnecting(남은 초, 0이면 "이번 라운드는 탈락 · 다시 연결 중") / lost`로 store의 `conn`에 있고, 모든 화면 위에 배너로 보인다.
 
 ### 6.2 신뢰 채널 (`shared/reliable.ts`)
@@ -288,13 +288,15 @@ base가 끝난 뒤 다섯 레인이 동시에 일한다. **두 레인이 같은 
 | --- | --- |
 | `npm install` | 설치 |
 | `npm run dev` | 게임 서버(5174, 변경 시 재시작) + Vite(5173, `/ws` 프록시). http://localhost:5173 |
-| `npm run host` | 빌드 후 한 포트(5173)에서 화면과 서버를 함께. 친구는 출력된 Same Wi-Fi 주소로 |
+| `npm run host` | 빌드 후 한 포트(기본 5173, `npm run host -- --port 8080`이나 `PORT`로 바꿈)에서 화면과 서버를 함께. 친구는 출력된 Same Wi-Fi 주소로 |
+| `npm run serve` | 빌드 없이 서버만(이미 `dist/`가 있을 때) |
 | `npm run typecheck` (= `npm run lint`) | shared(DOM/Node 없음), client, server 세 tsconfig |
 | `npm test` | 단위 시험 전부(vitest, 파일별 병렬) |
 | `npm run test:shared` / `test:server` / `test:client` / `test:sim` | 패키지별 단위 시험 |
 | `npm run build` | 타입 검사 + `dist/` |
 | `npm run e2e` | `e2e/*.e2e.mjs` 전부, 파일마다 별도 프로세스와 별도 포트로 병렬. `E2E_SHARD=1/3`, `E2E_ONLY=smoke` |
-| `npm run sim -- --shard 1/4` | 시뮬레이션(sim 레인) |
+| `npm run sim -- run --seeds 100 --shard 1/4` | 시뮬레이션(sim 레인). 명령 목록은 `npm run sim -- help` |
+| `npm run bots -- --room ABCD --count 5 --skill mid` | 실행 중인 서버의 방에 봇을 앉힌다 |
 
 - 레인은 공용 설정을 고치지 않고 시험 파일만 더한다(vitest는 `**/__tests__/*.test.ts`, e2e는 `e2e/*.e2e.mjs`를 자동으로 찾는다).
 - CI(`.github/workflows/ci.yml`)는 typecheck, 패키지별 단위 시험, build, e2e(샤드 매트릭스)를 병렬 job으로 돌린다.
