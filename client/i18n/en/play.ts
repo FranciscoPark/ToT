@@ -21,5 +21,5 @@ export const play = {
   'play.touch.ccw': 'Rotate back',
   'play.touch.cw': 'Rotate',
   'play.touch.drop': 'Drop',
-  'play.help': '← → move · ↓ soft drop · Space hard drop · ↑/X rotate · Z rotate back · C hold · M mute · R restart',
+  'play.help': '← → move · ↓ soft drop · Space hard drop · ↑/X rotate · Z rotate back · C hold · M mute · R restart · Esc home',
 } as const;

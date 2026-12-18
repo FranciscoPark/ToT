@@ -23,5 +23,5 @@ export const play: Record<keyof typeof en, string> = {
   'play.touch.ccw': '반대로 회전',
   'play.touch.cw': '회전',
   'play.touch.drop': '드롭',
-  'play.help': '← → 이동 · ↓ 소프트 드롭 · Space 하드 드롭 · ↑/X 회전 · Z 반대 회전 · C 홀드 · M 음소거 · R 다시 시작',
+  'play.help': '← → 이동 · ↓ 소프트 드롭 · Space 하드 드롭 · ↑/X 회전 · Z 반대 회전 · C 홀드 · M 음소거 · R 다시 시작 · Esc 홈으로',
 };
