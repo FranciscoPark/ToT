@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useI18n, type T } from '../i18n/index.ts';
 import { useStore } from '../store/store.ts';
 import { ColourBoard } from './MiniBoard.tsx';
-import { opponents, watchOrder, type OpponentVM } from './model.ts';
+import { opponents, sitOutReason, watchOrder, type OpponentVM } from './model.ts';
 import './hud.css';
 
 /** Every board of a list, larger and coloured: name, wins, who each aims at, rank when out (dimmed). */
@@ -44,8 +44,17 @@ export function useWall(): OpponentVM[] {
   return useMemo(() => watchOrder(opponents({ room, round, me, boards, targets, places })), [room, round, me, boards, targets, places]);
 }
 
-/** What a spectator sees in the centre: every board (no own board). */
+/**
+ * What a spectator sees in the centre: every board (no own board). A seated player sitting this round out sees the
+ * same, with a note on top: plays from the next round (joined mid-round), or watches this match (was not ready).
+ */
 export function SpectatorView() {
   const { t } = useI18n();
-  return <BoardWall list={useWall()} t={t} className="spectator-view" />;
+  const reason = useStore((s) => sitOutReason(s));
+  const note = reason && (
+    <p className="watch-note" role="status" data-testid="sit-out-note" data-reason={reason}>
+      {t(reason === 'nextRound' ? 'hud.sitOutNextRound' : 'hud.sitOutMatch')}
+    </p>
+  );
+  return <BoardWall list={useWall()} t={t} className="spectator-view" extra={note} />;
 }

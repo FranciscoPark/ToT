@@ -46,6 +46,22 @@ export function isSpectator(s: Pick<ClientState, 'me'>): boolean {
   return s.me?.spectator ?? false;
 }
 
+/**
+ * I have a seat but no part in the round on screen: I joined mid-round (I play from the next one), or I did not
+ * press ready before the match started (I sit the match out). Such a player watches like a spectator. True too
+ * while no round is known yet (a mid-round join before its snapshot lands).
+ */
+export function sitsOut(s: Pick<ClientState, 'me' | 'round'>): boolean {
+  const me = s.me;
+  return !!me && !me.spectator && !s.round?.players.includes(me.id);
+}
+
+/** Why I sit out, for the note over the watch wall: 'nextRound' (late joiner) or 'match' (not ready at the start). */
+export function sitOutReason(s: Pick<ClientState, 'me' | 'round' | 'room'>): 'nextRound' | 'match' | null {
+  if (!sitsOut(s)) return null;
+  return meView(s)?.waiting ? 'nextRound' : 'match';
+}
+
 /** Everyone but me (everyone for a spectator), in seat order, as the rails draw them. */
 export function opponents(s: RailState): OpponentVM[] {
   const meId = s.me?.id;
@@ -75,7 +91,7 @@ export function opponents(s: RailState): OpponentVM[] {
 }
 
 export function railOpponents(s: RailState, side: 'left' | 'right'): OpponentVM[] {
-  if (isSpectator(s)) return [];
+  if (isSpectator(s) || sitsOut(s)) return [];
   const all = opponents(s);
   return side === 'left' ? all.slice(0, LEFT_SLOTS) : all.slice(LEFT_SLOTS, LEFT_SLOTS + RIGHT_SLOTS);
 }
@@ -195,7 +211,7 @@ export function stageFor(phase: string | undefined, elapsed: number): number {
 export function topBarOf(s: TopState, elapsed: number): TopBarVM {
   const me = meView(s);
   const allowed = s.round?.settings.allowedTargeting ?? s.room?.settings.allowedTargeting ?? [];
-  const canPick = !!me && !isSpectator(s) && allowed.length > 1 && !iAmOut(s);
+  const canPick = !!me && !isSpectator(s) && !sitsOut(s) && allowed.length > 1 && !iAmOut(s);
   return {
     code: s.room?.code ?? '',
     round: s.room?.round ?? 0,

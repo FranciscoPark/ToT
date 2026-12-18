@@ -34,6 +34,9 @@ export interface ScenarioOptions {
   seed?: number;
   /** 12-character nicknames (the longest allowed). */
   longNames?: boolean;
+  /** I hold a seat but am not in the round (one more seat after the players, `p<players+1>`): 'late' = joined
+   * mid-round (waiting for the next round), 'match' = was not ready when the match started. */
+  sitOut?: 'late' | 'match';
 }
 
 export const NAMES = ['나', '민준', '서연', '하준', '지우', '도윤'];
@@ -46,8 +49,8 @@ export function stackBoard(height: number, seed = 0): string {
   return encodeBoard(cells);
 }
 
-export function playerViews(n: number, opts: Pick<ScenarioOptions, 'out' | 'myMode' | 'disconnected' | 'longNames'> = {}): PlayerView[] {
-  return Array.from({ length: n }, (_, i) => ({
+export function playerViews(n: number, opts: Pick<ScenarioOptions, 'out' | 'myMode' | 'disconnected' | 'longNames' | 'sitOut'> = {}): PlayerView[] {
+  const views = Array.from({ length: n }, (_, i) => ({
     id: `p${i + 1}`,
     name: opts.longNames ? `${NAMES[i]}가나다라마바사아자차카${i}`.slice(0, 12) : NAMES[i],
     seat: i,
@@ -57,16 +60,18 @@ export function playerViews(n: number, opts: Pick<ScenarioOptions, 'out' | 'myMo
     waiting: false,
     wins: i % 3,
     handicap: NO_HANDICAP,
-    targetMode: i === 0 ? opts.myMode ?? 'random' : 'random',
+    targetMode: (i === 0 ? opts.myMode ?? 'random' : 'random') as TargetMode,
     manualTarget: null,
   }));
+  if (opts.sitOut) views.push({ ...views[0], id: `p${n + 1}`, name: NAMES[n], seat: n, ready: false, alive: false, waiting: opts.sitOut === 'late', wins: 0, targetMode: 'random' });
+  return views;
 }
 
 export function scenario(o: ScenarioOptions): Scenario {
   const now = o.now ?? Date.now();
   const phase = o.phase ?? 'playing';
   const ids = Array.from({ length: o.players }, (_, i) => `p${i + 1}`);
-  const meId = o.spectator ? 'spec' : 'p1';
+  const meId = o.spectator ? 'spec' : o.sitOut ? `p${o.players + 1}` : 'p1';
   const startAt = phase === 'countdown' ? now + 2500 : now - (o.elapsedMs ?? 40_000);
   const settings = { ...DEFAULT_SETTINGS, allowedTargeting: o.allowed ?? DEFAULT_SETTINGS.allowedTargeting };
   const room = (p: RoomPhase): RoomView => ({

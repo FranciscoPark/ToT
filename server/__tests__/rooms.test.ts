@@ -282,6 +282,34 @@ describe('rooms: rounds', () => {
     expect(late.of('start').at(-1)!.players).toContain(late.id);
     expect(late.me).toMatchObject({ waiting: false, alive: true });
   });
+
+  it('mid-round joiners (seat or spectator) get the round snapshot right after the welcome', () => {
+    const srv = server();
+    const { bots, host, code } = room(srv, 2, { dieAfterMs: [1e9, 1e9], attackEveryMs: 300 });
+    readyAll(srv, bots);
+    host.send({ t: 'start' });
+    srv.clock.advance(COUNTDOWN_MS + 1000);
+    const startAt = host.of('start')[0].startAt;
+    const late = new Bot(srv.hub, srv.clock, 'Late', { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    late.conn.join(code, 'Late');
+    const watcher = new Bot(srv.hub, srv.clock, 'Watcher', { dieAfterMs: [1e9, 1e9], attackEveryMs: 1e9 });
+    watcher.conn.join(code, 'Watcher', true);
+    srv.clock.advance(50);
+    for (const b of [late, watcher]) {
+      expect(b.got.map((m) => m.t).filter((t) => t !== 'room').slice(0, 2)).toEqual(['welcome', 'resume']);
+      const snap = b.of('resume')[0].round!;
+      expect(snap).toMatchObject({ round: 1, startAt, players: bots.map((x) => x.id), alive: bots.map((x) => x.id) });
+      expect(Object.keys(snap.boards).sort()).toEqual(bots.map((x) => x.id).sort());
+      expect(snap.players).not.toContain(b.id);
+    }
+    expect(watcher.of('welcome')[0].spectator).toBe(true);
+  });
+
+  it('a join in the lobby gets no resume', () => {
+    const srv = server();
+    const { bots } = room(srv, 2);
+    expect(bots[1].of('resume')).toEqual([]);
+  });
 });
 
 describe('rooms: connections', () => {

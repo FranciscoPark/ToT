@@ -21,6 +21,8 @@ export const hud: Record<keyof typeof en, string> = {
   'hud.danger': '위험',
   'hud.go': '시작!',
   'hud.koWatching': '이번 라운드는 탈락했습니다. 관전합니다.',
+  'hud.sitOutNextRound': '다음 라운드부터 참가해요',
+  'hud.sitOutMatch': '이번 매치는 관전해요. 매치가 끝나면 대기실에서 준비하세요',
   'hud.roundResult': '라운드 결과',
   'hud.roundWinner': '{name} 라운드 승리',
   'hud.draw': '무승부: 라운드 승자 없음',
