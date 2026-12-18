@@ -105,6 +105,21 @@ await test('ready and start gating: start needs two ready players', async () => 
   await screenshot(host, 'lobby-room-ready');
 });
 
+await test('the room says what ready means: unready seats watch, the host hears how many', async () => {
+  // Host and Jun are ready; the third player has a seat but is not.
+  assert((await host.locator('[data-testid="ready-hint"]').count()) === 0, 'no hint once ready');
+  assert((await guest.locator('[data-testid="ready-hint"]').count()) === 0, 'no hint once ready (guest)');
+  assert(/관전|watch/.test(await text(third, '[data-testid="ready-hint"]')), 'unready player is told they will watch');
+  const hostHint = await text(host, '[data-testid="start-hint"]');
+  assert(/1/.test(hostHint) && /관전|watch/.test(hostHint), `host hint names one watcher: "${hostHint}"`);
+  await third.click('[data-testid="ready"]');
+  await third.waitForFunction(() => !document.querySelector('[data-testid="ready-hint"]'));
+  await host.waitForFunction(() => !/관전|watch/.test(document.querySelector('[data-testid="start-hint"]')?.textContent ?? ''));
+  await third.click('[data-testid="ready"]');
+  await host.waitForFunction(() => /관전|watch/.test(document.querySelector('[data-testid="start-hint"]')?.textContent ?? ''));
+  await screenshot(host, 'lobby-room-ready-hint');
+});
+
 await test('host settings reach everyone; guests cannot edit them', async () => {
   await host.click('[data-testid="wins-5"]');
   await host.click('[data-testid="tspin-on"]');

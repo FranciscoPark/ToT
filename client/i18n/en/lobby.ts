@@ -73,6 +73,8 @@ export const lobby = {
   'room.readyCount': 'Ready {n}/{total}',
   'room.needReady': 'Waiting for {n} more ready player(s) to start.',
   'room.canStart': 'Everyone who is ready will play.',
+  'room.canStartWatchers': '{n} player(s) who are not ready will watch this match.',
+  'room.readyHint': 'If you are not ready, you will watch this match.',
   'room.waitHost': 'Waiting for the host to start.',
   'room.spectating': 'You are watching: the room had no free seat.',
   'room.hostMoved': '{name} is the host now.',
