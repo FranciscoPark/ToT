@@ -36,6 +36,7 @@ export const hud: Record<keyof typeof en, string> = {
   'hud.matchResult': '매치 결과',
   'hud.matchWinner': '{name} 매치 우승',
   'hud.leave': '나가기',
+  'hud.leftName': '(나감)',
   'hud.leaveTitle': '매치에서 나갈까요?',
   'hud.leaveRound': '이번 라운드는 탈락으로 처리돼요.',
   'hud.leaveWatchTitle': '관전을 그만두고 나갈까요?',

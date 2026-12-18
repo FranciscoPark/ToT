@@ -114,6 +114,9 @@ await test('Leave: home at once; the others see the player gone and play on', as
 await test('the room goes on: the round ends between the two left, the next one starts', async () => {
   await dieFast(b);
   await waitResult(a);
+  const table = await a.page.innerText('[data-testid="ranking"]');
+  assert(table.includes('Cc') && !/\?/.test(table), `the leaver keeps their name in the round result: ${table}`);
+  await screenshot(a.page, 'hud-leave-result');
   for (const p of [a, b]) await p.page.waitForFunction(() => document.querySelector('[data-testid="round"]')?.textContent?.includes('2'), null, { timeout: 20000 });
   for (const p of [a, b]) await waitPlaying(p);
   assert((await a.page.locator('.opp').count()) === 1, 'one opponent left on Aa\'s rail');

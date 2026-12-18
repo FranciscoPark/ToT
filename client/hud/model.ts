@@ -294,7 +294,8 @@ export type OverlayVM =
 
 export interface RankRow {
   id: PlayerId;
-  name: string;
+  /** null: not known any more (left the room before this client learnt the name); shown as "(left)". */
+  name: string | null;
   place: number;
   sent: number;
   wins: number;
@@ -303,11 +304,15 @@ export interface RankRow {
 
 const GO_MS = 700;
 
-function rowsOf(s: Pick<ClientState, 'room' | 'me'>, standings: RoundStanding[], wins: Record<PlayerId, number>): RankRow[] {
-  const names = new Map((s.room?.players ?? []).map((p) => [p.id, p.name]));
+/** A player's nickname: from the room view, else from the round they played (they may have left since). */
+function nameIn(s: Pick<ClientState, 'room' | 'round'>, id: PlayerId): string | null {
+  return s.room?.players.find((p) => p.id === id)?.name ?? s.round?.names?.[id] ?? null;
+}
+
+function rowsOf(s: Pick<ClientState, 'room' | 'me' | 'round'>, standings: RoundStanding[], wins: Record<PlayerId, number>): RankRow[] {
   return [...standings]
     .sort((a, b) => a.place - b.place)
-    .map((r) => ({ id: r.player, name: names.get(r.player) ?? '?', place: r.place, sent: r.sent, wins: wins[r.player] ?? 0, me: r.player === s.me?.id }));
+    .map((r) => ({ id: r.player, name: nameIn(s, r.player), place: r.place, sent: r.sent, wins: wins[r.player] ?? 0, me: r.player === s.me?.id }));
 }
 
 /** Final match table: by wins, then average round placement, then lines sent (lobby/rank.ts). */
@@ -325,7 +330,7 @@ function matchRows(s: Pick<ClientState, 'room' | 'me'>, history: Tally, wins: Re
 
 export function overlayOf(s: Pick<ClientState, 'room' | 'round' | 'me' | 'roundEnd' | 'matchEnd'>, now: number, toLocal: (serverMs: number) => number, history?: Tally): OverlayVM {
   const phase = s.room?.phase;
-  const nameOf = (id: PlayerId) => s.room?.players.find((p) => p.id === id)?.name ?? '?';
+  const nameOf = (id: PlayerId) => nameIn(s, id) ?? '?';
   if (s.matchEnd && (phase === 'roundEnd' || phase === 'matchEnd')) {
     const re = s.roundEnd;
     return { kind: 'match', winner: nameOf(s.matchEnd.winner), rows: history && history.rounds > 0 ? matchRows(s, history, s.matchEnd.wins) : re ? rowsOf(s, re.standings, s.matchEnd.wins) : [] };

@@ -5,9 +5,12 @@ import { store } from '../../store/store.ts';
 import { TopBar } from '../TopBar.tsx';
 import { LeaveDialog } from '../LeaveDialog.tsx';
 import { blockWhileOpen, escapeOpensLeave, isLeaveOpen, onLeaveOpen, RepeatGate, setLeaveOpen } from '../leave.ts';
-import { leaveKind } from '../model.ts';
+import { leaveKind, overlayOf } from '../model.ts';
+import { OverlayView } from '../RoundOverlay.tsx';
+import { initialState, reduce } from '../../store/store.ts';
+import { translate } from '../../i18n/index.ts';
 import { applyScenario, scenario, type ScenarioOptions } from '../preview/fixtures.ts';
-import type { RoomPhase } from '../../../shared/index.ts';
+import type { RoomPhase, ServerMsg } from '../../../shared/index.ts';
 
 function load(o: ScenarioOptions) {
   applyScenario(store, scenario({ ...o, now: Date.now() }));
@@ -130,5 +133,51 @@ describe('leave UI (rendered)', () => {
     const h = renderToStaticMarkup(createElement(LeaveDialog));
     expect(h).toContain('관전을 그만두고 나갈까요?');
     expect(h).not.toContain('탈락');
+  });
+});
+
+describe('a player who left mid-round, in the round results', () => {
+  const ident = (ms: number) => ms;
+  it('keeps the name from the round start (the room view no longer has it)', () => {
+    load({ players: 3 });
+    const s0 = store.get();
+    const msgs: ServerMsg[] = [
+      { t: 'dead', player: 'p3', place: 3, at: 5000 },
+      { t: 'room', room: { ...s0.room!, players: s0.room!.players.filter((p) => p.id !== 'p3') } },
+      {
+        t: 'roundEnd',
+        round: 3,
+        winner: 'p1',
+        standings: [
+          { player: 'p1', place: 1, sent: 4, survivedMs: 9000 },
+          { player: 'p2', place: 2, sent: 2, survivedMs: 8000 },
+          { player: 'p3', place: 3, sent: 0, survivedMs: 5000 },
+        ],
+        wins: { p1: 1, p2: 0 },
+        matchOver: false,
+        nextAt: Date.now() + 4000,
+      },
+      { t: 'room', room: { ...s0.room!, phase: 'roundEnd', players: s0.room!.players.filter((p) => p.id !== 'p3') } },
+    ];
+    let s = s0;
+    for (const m of msgs) s = reduce(s, m);
+    const o = overlayOf(s, Date.now(), ident);
+    expect(o.kind).toBe('round');
+    if (o.kind !== 'round') return;
+    expect(o.rows.map((r) => r.name)).toEqual(['나', '민준', '서연']);
+  });
+  it('a name never learnt shows as "(나감)" / "(left)", not "?"', () => {
+    let s = initialState();
+    const room = { code: 'K7M2', phase: 'roundEnd' as const, hostId: 'a', settings: store.get().room!.settings, players: [], spectators: [], round: 1, phaseEndsAt: null };
+    s = reduce(s, { t: 'welcome', you: 'a', token: 't', spectator: false, room: { ...room, players: store.get().room!.players.slice(0, 1).map((p) => ({ ...p, id: 'a' })) }, serverNow: 0, lanUrls: [], resumed: false, ack: 0 });
+    s = reduce(s, { t: 'start', round: 1, seed: 1, startAt: 0, players: ['a', 'x'], settings: room.settings });
+    s = reduce(s, { t: 'roundEnd', round: 1, winner: 'a', standings: [{ player: 'a', place: 1, sent: 0, survivedMs: 1 }, { player: 'x', place: 2, sent: 0, survivedMs: 1 }], wins: { a: 1 }, matchOver: false, nextAt: Date.now() + 4000 });
+    const o = overlayOf(s, Date.now(), ident);
+    if (o.kind !== 'round') throw new Error(o.kind);
+    expect(o.rows[1].name).toBeNull();
+    const ko = renderToStaticMarkup(createElement(OverlayView, { o, t: (k, v) => translate('ko', k, v) }));
+    expect(ko).toContain('(나감)');
+    expect(ko).not.toContain('>?<');
+    expect(renderToStaticMarkup(createElement(OverlayView, { o, t: (k, v) => translate('en', k, v) }))).toContain('(left)');
   });
 });

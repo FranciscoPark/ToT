@@ -34,6 +34,7 @@ export const hud = {
   'hud.matchResult': 'Match result',
   'hud.matchWinner': '{name} wins the match',
   'hud.leave': 'Leave',
+  'hud.leftName': '(left)',
   'hud.leaveTitle': 'Leave the match?',
   'hud.leaveRound': 'You will be out of this round.',
   'hud.leaveWatchTitle': 'Stop watching and leave?',

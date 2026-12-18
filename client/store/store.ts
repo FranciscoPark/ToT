@@ -26,6 +26,18 @@ export interface RoundInfo {
   settings: RoomSettings;
   /** Resumed into a round already running (after a reconnect or reload). */
   resumed: boolean;
+  /**
+   * Nicknames of this round's players, kept from `start` until the next `start`: a player who leaves mid-round is
+   * gone from the room view but keeps a place in this round's standings.
+   */
+  names?: Record<PlayerId, string>;
+}
+
+/** Names of `ids` known from this room view, added to `known` (a name already known is kept). */
+function namesOf(ids: PlayerId[], room: RoomView | null, known: Record<PlayerId, string> = {}): Record<PlayerId, string> {
+  const out = { ...known };
+  for (const p of room?.players ?? []) if (ids.includes(p.id) && !(p.id in out)) out[p.id] = p.name;
+  return out;
 }
 
 export interface OpponentBoard {
@@ -120,7 +132,11 @@ export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): Client
         const host = [...msg.room.players, ...msg.room.spectators].find((p) => p.id === msg.room.hostId);
         hostChange = { from: was, to: msg.room.hostId, name: host?.name ?? '', self: msg.room.hostId === s.me?.id, at: now };
       }
-      const next = { ...s, room: msg.room, me, hostChange };
+      // A round player whose name this client did not have yet (rare: resumed before the room view): learn it. The
+      // round object only changes when a name is added, so nothing keyed on it restarts.
+      const missing = s.round?.players.filter((id) => !s.round!.names?.[id]) ?? [];
+      const round = s.round && missing.some((id) => msg.room.players.some((p) => p.id === id)) ? { ...s.round, names: namesOf(s.round.players, msg.room, s.round.names) } : s.round;
+      const next = { ...s, room: msg.room, me, hostChange, round };
       // Back in the lobby: the last round's state is over.
       if (msg.room.phase === 'lobby' && s.room?.phase !== 'lobby') return { ...next, round: null, boards: {}, places: {}, garbageInbox: [], roundEnd: null, ownBoard: null };
       return next;
@@ -128,7 +144,7 @@ export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): Client
     case 'start':
       return {
         ...s,
-        round: { round: msg.round, seed: msg.seed, startAt: msg.startAt, players: msg.players, settings: msg.settings, resumed: false },
+        round: { round: msg.round, seed: msg.seed, startAt: msg.startAt, players: msg.players, settings: msg.settings, resumed: false, names: namesOf(msg.players, s.room) },
         boards: {},
         ownBoard: null,
         garbageInbox: [],
@@ -149,7 +165,7 @@ export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): Client
       return {
         ...s,
         // resumed = "restore my own board": only for a round I play in (a mid-round joiner still gets the GO beat).
-        round: { round: r.round, seed: r.seed, startAt: r.startAt, players: r.players, settings: r.settings, resumed: !!s.me && r.players.includes(s.me.id) },
+        round: { round: r.round, seed: r.seed, startAt: r.startAt, players: r.players, settings: r.settings, resumed: !!s.me && r.players.includes(s.me.id), names: namesOf(r.players, s.room) },
         boards,
         ownBoard: (s.me && r.boards[s.me.id]) || null,
         targets: r.targets,
