@@ -170,6 +170,23 @@ await test('after game over, Tab then Enter on the home button goes home (not a 
   await page.waitForFunction(() => location.pathname === '/', null, { timeout: 3000 });
 });
 
+await test('the practice hint shows the keys in use: hold rebound to V in Settings shows V, not C', async () => {
+  await open();
+  const hint = page.locator('.practice-help');
+  assert((await hint.innerText()).includes('C 홀드'), `default hint: ${await hint.innerText()}`);
+  await page.goto(`${app.url}/settings`);
+  await page.click('[data-testid="bind-hold"]');
+  await page.keyboard.press('KeyV');
+  await page.waitForSelector('[data-testid="key-row-hold"] [data-code="KeyV"]');
+  await page.click('[data-testid="unbind-hold-KeyC"]');
+  await open();
+  const text = await hint.innerText();
+  assert(text.includes('V 홀드') && !text.includes('C 홀드'), `rebound hint: ${text}`);
+  assert(text.includes('R 다시 시작') && text.includes('Esc 홈으로'), `restart and home are in the hint: ${text}`);
+  await screenshot(page, 'play-practice-hint');
+  await page.evaluate(() => localStorage.removeItem('tot.handling'));
+});
+
 await test('mute toggle', async () => {
   await open();
   const btn = page.locator('.play-mute');

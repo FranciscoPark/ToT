@@ -1,4 +1,6 @@
 import { useI18n } from '../i18n/index.ts';
+import { loadHandling } from '../settings/handling.ts';
+import { controlsHint } from './controlsHint.ts';
 import { PlayField } from './PlayField.tsx';
 import { TouchControls } from './TouchControls.tsx';
 import { usePlayLock, useTouchUi } from './touchUi.ts';
@@ -16,7 +18,7 @@ export function PracticeScreen() {
           <TouchControls />
         </div>
       ) : (
-        <p className="practice-help">{t('play.help')}</p>
+        <p className="practice-help">{controlsHint(loadHandling().keys, { mode: 'practice' }, t)}</p>
       )}
     </div>
   );

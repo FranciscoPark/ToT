@@ -4,6 +4,7 @@ import { RoundOverlay } from '../hud/RoundOverlay.tsx';
 import { SpectatorView } from '../hud/SpectatorView.tsx';
 import { TopBar } from '../hud/TopBar.tsx';
 import { PlayField } from '../play/PlayField.tsx';
+import { VersusHint } from '../play/VersusHint.tsx';
 import { TouchControls } from '../play/TouchControls.tsx';
 import { useTouchUi, usePlayLock, useWakeLock } from '../play/touchUi.ts';
 import { sitsOut } from '../hud/model.ts';
@@ -40,6 +41,7 @@ export function GameScreen() {
       {touch ? <div className="opp-strip">{rails}</div> : rails}
       <main className="game-center">{watching ? <SpectatorView /> : <PlayField mode="versus" meter={<GarbageMeter />} />}</main>
       {touch && !watching && <TouchControls />}
+      {!touch && !watching && <VersusHint />}
       <RoundOverlay />
     </div>
   );

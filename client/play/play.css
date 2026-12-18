@@ -100,6 +100,8 @@
 .practice-screen { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
 .practice-screen .playfield { flex: 1 1 auto; min-height: 0; }
 .practice-help { margin: 0; padding: 0.4rem 1rem 0.8rem; text-align: center; font-size: 0.8rem; opacity: 0.65; }
+/* Round-1 controls line (versus): in the screen's bottom margin, under the board. */
+.versus-hint { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 0 var(--space-md); text-align: center; font-size: var(--text-xs); line-height: 1.3; color: var(--muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .board-canvas { transition: none; } }
 
 .play-mute:active, .play-over-actions button:active { transform: translateY(1px); }
