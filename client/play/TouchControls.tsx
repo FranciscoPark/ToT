@@ -58,12 +58,19 @@ export function TouchControls({ children }: { children?: ReactNode }) {
   // Out of the round (topped out, spectating): the buttons dim and stop taking touches.
   const dead = useStore((s) => s.local.dead);
 
-  // Let go of everything when the app goes away (switching apps, a locked screen) so no direction sticks.
+  // Let go of everything (switching apps, a locked screen, knocked out) so no direction sticks and no button stays lit.
+  const letGo = () => {
+    pressing.current.clear();
+    root.current?.querySelectorAll<HTMLElement>('[data-pressed="true"]').forEach((el) => (el.dataset.pressed = 'false'));
+    touchBus.releaseAll();
+  };
+  const letGoRef = useRef(letGo);
+  letGoRef.current = letGo;
   useEffect(() => {
-    const letGo = () => {
-      pressing.current.clear();
-      touchBus.releaseAll();
-    };
+    if (dead) letGoRef.current();
+  }, [dead]);
+  useEffect(() => {
+    const letGo = () => letGoRef.current();
     const onHide = () => document.hidden && letGo();
     window.addEventListener('blur', letGo);
     window.addEventListener('pagehide', letGo);
@@ -75,6 +82,12 @@ export function TouchControls({ children }: { children?: ReactNode }) {
       letGo();
     };
   }, []);
+
+  /** Another finger is on this key too (two thumbs on one button): it stays held until the last one lifts. */
+  const heldByOther = (key: GameKey, id: number) => {
+    for (const p of pressing.current.values()) if (p.id !== id && p.key === key) return true;
+    return false;
+  };
 
   const setPressed = (key: GameKey, on: boolean) => {
     const el = root.current?.querySelector<HTMLElement>(`[data-key="${key}"]`);
@@ -106,8 +119,10 @@ export function TouchControls({ children }: { children?: ReactNode }) {
     const under = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-key]');
     const next = under?.dataset.key as GameKey | undefined;
     if (!next || next === p.key || !HELD.includes(next)) return;
-    touchBus.release(p.key);
-    setPressed(p.key, false);
+    if (!heldByOther(p.key, p.id)) {
+      touchBus.release(p.key);
+      setPressed(p.key, false);
+    }
     pressing.current.set(e.pointerId, { ...p, key: next });
     setPressed(next, true);
     touchBus.press(next);
@@ -117,6 +132,7 @@ export function TouchControls({ children }: { children?: ReactNode }) {
     const p = pressing.current.get(e.pointerId);
     if (!p) return;
     pressing.current.delete(e.pointerId);
+    if (heldByOther(p.key, p.id)) return;
     setPressed(p.key, false);
     if (p.key === 'hardDrop') {
       const r = p.rect;

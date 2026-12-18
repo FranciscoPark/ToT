@@ -185,6 +185,27 @@ await test('two fingers: move held on the left while hard drop taps on the right
   await touchUp(me, 1);
 });
 
+await test('two thumbs on one move button: lifting one keeps the hold; leaving the app clears every lit button', async () => {
+  await dropTap(); // a fresh piece at its spawn column
+  const x0 = await dsNum(me, 'x');
+  const lit = () => me.page.$$eval('.tc-btn[data-pressed="true"]', (els) => els.map((el) => el.dataset.key));
+  const l = await centerOf(me, '[data-testid="tc-left"]');
+  await touchDown(me, l.x - 6, l.y, 1);
+  await touchDown(me, l.x + 6, l.y, 2);
+  await touchUp(me, 2);
+  // The first thumb is still down: DAS keeps going past the first cell.
+  await waitDs(me, 'x', (v, a) => Number(v) <= a - 2, 2500, x0);
+  assert(JSON.stringify(await lit()) === '["left"]', `left still lit while one thumb holds it: ${JSON.stringify(await lit())}`);
+  await touchUp(me, 1);
+  assert((await lit()).length === 0, `nothing lit after both lift: ${JSON.stringify(await lit())}`);
+  // Holding a button when the app loses focus (switching apps): the hold ends and the button is not left lit.
+  await pressKey(me, 'right');
+  await sleep(40);
+  await me.page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert((await lit()).length === 0, `nothing lit after blur: ${JSON.stringify(await lit())}`);
+  await touchUp(me);
+});
+
 await test('round ends, the game screen goes, wake lock released', async () => {
   // The others leave; the phone, alive, wins the one-win match.
   bots[0].leave();
