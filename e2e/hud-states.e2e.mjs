@@ -1,10 +1,10 @@
 // HUD in a real browser: the versus screen over fake client states (2, 3, 6 players, spectator, eliminated,
 // reconnecting, overlays) at 1280x720 and larger. Screenshots go to ./screenshots/hud-*.png.
-import { createServer } from 'vite';
+import { createPreviewServer } from './vite-preview.mjs';
 import { assert, done, launchBrowser, onExit, screenshot, test } from './lib.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
-const vite = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
+const vite = await createPreviewServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false }, clearScreen: false });
 await vite.listen();
 onExit(() => vite.close());
 const url = `http://127.0.0.1:${vite.httpServer.address().port}/client/hud/preview/index.html`;
