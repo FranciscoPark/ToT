@@ -66,7 +66,9 @@ function LeaveBox() {
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
-      if (opener && opener !== document.body && opener.isConnected) opener.focus();
+      // Back to what had focus, except the top bar's Leave button: focused during a round, a later Enter (or a
+      // rebound Space) would open the dialog again. Nothing keeps focus then.
+      if (opener && opener !== document.body && opener.isConnected && !opener.matches('[data-testid="leave-open"]')) opener.focus();
       else (document.activeElement as HTMLElement | null)?.blur?.();
     };
   }, []);

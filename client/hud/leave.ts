@@ -39,3 +39,37 @@ export function escapeOpensLeave(e: KeyLike, isOpen: boolean): boolean {
   const el = e.target as { tagName?: string; isContentEditable?: boolean } | null;
   return !(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable));
 }
+
+/** Keys the dialog's own buttons act on (activate, move focus): never blocked when they come from inside the dialog. */
+const DIALOG_KEYS = new Set(['Space', 'Enter', 'NumpadEnter', 'Tab']);
+
+/**
+ * While the dialog is open, should the play lane cancel this game key's default action (page scroll by arrows or
+ * Space)? Yes, except Space / Enter / Tab aimed at the dialog itself, which must still press or move between its buttons.
+ */
+export function blockWhileOpen(code: string, target: EventTarget | null): boolean {
+  const el = target as { closest?: (sel: string) => unknown } | null;
+  const inDialog = !!el?.closest?.('[data-testid="leave-dialog"]');
+  return !(inDialog && DIALOG_KEYS.has(code));
+}
+
+/**
+ * After the dialog closes, a key still held from before sends auto-repeat keydowns; the board must not read them as
+ * fresh presses (wrong auto-shift timing, or a hard drop when Space is held). Armed on close: repeats are dropped
+ * until that key is pressed anew.
+ */
+export class RepeatGate {
+  private fresh: Set<string> | null = null;
+  arm(): void {
+    this.fresh = new Set();
+  }
+  /** True when this keydown is a stale repeat to ignore. */
+  drop(code: string, repeat: boolean): boolean {
+    if (!this.fresh) return false;
+    if (!repeat) {
+      this.fresh.add(code);
+      return false;
+    }
+    return !this.fresh.has(code);
+  }
+}

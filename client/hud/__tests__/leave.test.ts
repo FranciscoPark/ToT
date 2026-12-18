@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { store } from '../../store/store.ts';
 import { TopBar } from '../TopBar.tsx';
 import { LeaveDialog } from '../LeaveDialog.tsx';
-import { escapeOpensLeave, isLeaveOpen, onLeaveOpen, setLeaveOpen } from '../leave.ts';
+import { blockWhileOpen, escapeOpensLeave, isLeaveOpen, onLeaveOpen, RepeatGate, setLeaveOpen } from '../leave.ts';
 import { leaveKind } from '../model.ts';
 import { applyScenario, scenario, type ScenarioOptions } from '../preview/fixtures.ts';
 import type { RoomPhase } from '../../../shared/index.ts';
@@ -50,6 +50,36 @@ describe('leave dialog state', () => {
     setLeaveOpen(true);
     expect(fn.mock.calls).toEqual([[true], [false]]);
     expect(isLeaveOpen()).toBe(true);
+  });
+});
+
+describe('blockWhileOpen', () => {
+  const inDialog = { closest: (sel: string) => (sel === '[data-testid="leave-dialog"]' ? {} : null) };
+  const outside = { closest: () => null };
+  it('cancels game keys aimed at the page (no scrolling behind the dialog)', () => {
+    for (const code of ['ArrowDown', 'ArrowLeft', 'Space', 'Enter']) expect(blockWhileOpen(code, outside as never)).toBe(true);
+    expect(blockWhileOpen('Space', null)).toBe(true);
+  });
+  it('lets Space, Enter and Tab reach the dialog buttons; arrows there are still cancelled', () => {
+    for (const code of ['Space', 'Enter', 'NumpadEnter', 'Tab']) expect(blockWhileOpen(code, inDialog as never)).toBe(false);
+    expect(blockWhileOpen('ArrowDown', inDialog as never)).toBe(true);
+  });
+});
+
+describe('RepeatGate', () => {
+  it('drops nothing until armed', () => {
+    expect(new RepeatGate().drop('Space', true)).toBe(false);
+  });
+  it('after the dialog closes, drops auto-repeats of a key held from before until it is pressed anew', () => {
+    const g = new RepeatGate();
+    g.arm();
+    expect(g.drop('ArrowLeft', true)).toBe(true);
+    expect(g.drop('Space', true)).toBe(true);
+    expect(g.drop('ArrowLeft', false)).toBe(false); // fresh press
+    expect(g.drop('ArrowLeft', true)).toBe(false); // its own repeats count again
+    expect(g.drop('Space', true)).toBe(true);
+    g.arm(); // closed again: start over
+    expect(g.drop('ArrowLeft', true)).toBe(true);
   });
 });
 

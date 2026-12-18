@@ -35,16 +35,45 @@ await test('the top bar has a Leave button; it opens the dialog with focus on "s
   await screenshot(c.page, 'hud-leave-dialog');
 });
 
-await test('while open, Space presses the focused "stay" button and does not play the board; focus returns', async () => {
+await test('while open, game keys aimed at the page are cancelled (no scrolling); Space/Enter on the dialog are not', async () => {
+  const r = await c.page.evaluate(() => {
+    const fire = (el, code, key) => !el.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }));
+    const stay = document.querySelector('[data-testid="leave-stay"]');
+    return { arrowBody: fire(document.body, 'ArrowDown', 'ArrowDown'), spaceBody: fire(document.body, 'Space', ' '), spaceStay: fire(stay, 'Space', ' '), enterStay: fire(stay, 'Enter', 'Enter') };
+  });
+  assert(r.arrowBody && r.spaceBody, `page keys cancelled: ${JSON.stringify(r)}`);
+  assert(!r.spaceStay && !r.enterStay, `dialog keys pass: ${JSON.stringify(r)}`);
+  assert(await dialogOpen(c), 'still open');
+});
+
+await test('while open, Space presses the focused "stay" button and does not play the board; Enter afterwards does not reopen', async () => {
   const pieces = await dsNum(c, 'pieces');
   await c.page.keyboard.press('Space');
   await c.page.waitForSelector(DIALOG, { state: 'detached', timeout: 3000 });
   await sleep(150);
   assert((await dsNum(c, 'pieces')) === pieces, 'no piece dropped while the dialog was open');
-  assert((await focused(c)) === 'leave-open', `focus back on the Leave button, got ${await focused(c)}`);
+  assert((await focused(c)) !== 'leave-open', 'focus not left on the Leave button');
+  await c.page.keyboard.press('Enter');
+  await sleep(150);
+  assert(!(await dialogOpen(c)), 'Enter after Stay did not reopen the dialog');
   await dropsOne(c);
   assert(!(await dialogOpen(c)), 'Space on the game did not reopen the dialog');
   assert((await ds(c, 'dead')) !== 'true', 'still playing');
+});
+
+await test('after closing, an auto-repeat of a key held from before is ignored until a fresh press', async () => {
+  await c.page.click('[data-testid="leave-open"]');
+  await c.page.waitForSelector(DIALOG);
+  await c.page.click('[data-testid="leave-stay"]');
+  await c.page.waitForSelector(DIALOG, { state: 'detached', timeout: 3000 });
+  assert((await focused(c)) !== 'leave-open', 'mouse Stay: focus not left on the Leave button');
+  const pieces = await dsNum(c, 'pieces');
+  const prevented = await c.page.evaluate(() => !window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', repeat: true, cancelable: true })));
+  await c.page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ' })));
+  await sleep(150);
+  assert((await dsNum(c, 'pieces')) === pieces, 'a held-over Space repeat did not hard drop');
+  assert(prevented, 'the dropped repeat still has its default cancelled');
+  await dropsOne(c);
 });
 
 await test('Escape opens the dialog; arrows do nothing; Tab stays inside; Escape closes and keys work again', async () => {
