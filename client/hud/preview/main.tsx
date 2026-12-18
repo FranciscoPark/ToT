@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { ConnectionBanner } from '../../app/ConnectionBanner.tsx';
 import { GameScreen } from '../../screens/GameScreen.tsx';
+import { HowToPlayDialog } from '../../lobby/HowToPlay.tsx';
 import { setLang, type Lang } from '../../i18n/index.ts';
 import { store } from '../../store/store.ts';
 import { applyTheme, setTheme, type ThemeId } from '../../theme/theme.ts';
@@ -34,9 +35,27 @@ Object.assign(window, {
   },
 });
 
+/*
+ * URL states for tools that can only load a page (the Hallmark linter with --url):
+ *   ?s=<JSON ScenarioOptions>   start in that scenario, e.g. ?s={"players":4,"phase":"roundEnd"}
+ *   &dead=<place>               and I was knocked out a while ago (the watching layout, not the KO beat)
+ *   ?view=howto                 the how-to-play dialog instead of the game screen
+ */
+const q = new URLSearchParams(location.search);
+const opts = q.get('s');
+if (opts) {
+  applyScenario(store, scenario(JSON.parse(opts) as ScenarioOptions));
+  const place = Number(q.get('dead'));
+  if (place) emitTo(store, { t: 'dead', player: 'p1', place, at: Date.now() - 60_000 });
+}
+
 createRoot(document.getElementById('root')!).render(
-  <>
-    <ConnectionBanner />
-    <GameScreen />
-  </>,
+  q.get('view') === 'howto' ? (
+    <HowToPlayDialog onClose={() => {}} />
+  ) : (
+    <>
+      <ConnectionBanner />
+      <GameScreen />
+    </>
+  ),
 );

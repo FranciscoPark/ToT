@@ -154,6 +154,18 @@ await test('themes: each theme still shows the cards', async () => {
   }
 });
 
+await test('URL states for page-only tools (Hallmark --url): ?s=<scenario>, &dead=<place>, ?view=howto', async () => {
+  const q = (o) => encodeURIComponent(JSON.stringify(o));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await page.goto(`${url}?s=${q({ players: 4, phase: 'roundEnd' })}`);
+  await page.waitForSelector('[data-testid="round-result"]');
+  await page.goto(`${url}?s=${q({ players: 5, elapsedMs: 40000 })}&dead=4`);
+  await page.waitForSelector('[data-testid="watch-view"]', { timeout: 4000 });
+  await page.goto(`${url}?view=howto`);
+  await page.waitForSelector('[role="dialog"]');
+  await page.close();
+});
+
 await test('no console or page errors', async () => {
   assert(problems.length === 0, problems.join('\n'));
 });
