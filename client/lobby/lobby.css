@@ -68,7 +68,7 @@
 .lobby .form-error { font-weight: 600; }
 .lobby .lb-input {
   font: inherit; min-height: 46px; padding: 0 16px; width: 100%;
-  color: var(--fg); background: var(--l-surface); border: 1px solid var(--l-line); border-radius: var(--l-radius);
+  color: var(--fg); background: var(--l-surface); border: 1px solid var(--field-edge); border-radius: var(--l-radius);
 }
 .lobby .lb-input::placeholder { color: var(--l-muted); opacity: 0.8; }
 .lobby .lb-input[aria-invalid='true'] { border-color: var(--l-danger); }
