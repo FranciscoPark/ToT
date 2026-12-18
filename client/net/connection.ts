@@ -86,6 +86,8 @@ export class Connection {
   private intent: Intent | null = null;
   private session: { code: string; token: string; name: string } | null = null;
   private lost: { code: string; name: string } | null = null;
+  /** The server runs another build (`badVersion`): only a page reload can help. Cleared by create/join. */
+  private wrongBuild = false;
   /**
    * The seat another tab took over (`replaced`). Kept in memory only, never in storage, so that this tab can take it
    * back when the player asks (takeBack); nothing takes it back by itself, or two tabs with one token would steal the
@@ -149,6 +151,11 @@ export class Connection {
     return this.lost;
   }
 
+  /** The server answered `badVersion` (it was updated since this page loaded): the page must be reloaded. */
+  get outdated(): boolean {
+    return this.wrongBuild;
+  }
+
   /** The room this tab was pushed out of by another tab with the same token (e.g. "Duplicate tab"). Cleared by create/join/takeBack/dismissReplaced. */
   get replacedRoom(): { code: string; name: string } | null {
     return this.replaced && { code: this.replaced.code, name: this.replaced.name };
@@ -198,6 +205,7 @@ export class Connection {
 
   create(name: string): void {
     this.lost = null;
+    this.wrongBuild = false;
     this.replaced = null;
     this.forgetSession();
     this.intent = { t: 'create', name };
@@ -206,6 +214,7 @@ export class Connection {
 
   join(code: string, name: string, spectate?: boolean): void {
     this.lost = null;
+    this.wrongBuild = false;
     this.replaced = null;
     if (this.session && this.session.code !== code) this.forgetSession();
     this.intent = { t: 'join', code, name, spectate };
@@ -381,6 +390,12 @@ export class Connection {
         if (msg.code === 'badToken' || msg.code === 'roomNotFound') {
           // The server no longer knows this seat (restart, or grace over and the room is gone).
           if (this.session) this.giveUp(msg.code === 'badToken');
+        }
+        if (msg.code === 'badVersion') {
+          // The server was updated since this page loaded: no retry can work (and none must loop on "reconnecting").
+          // Stop for good, for a resume as well as a first create/join, and ask for a reload.
+          this.wrongBuild = true;
+          this.giveUp(false);
         }
         if (msg.code === 'replaced') {
           // Another tab with this token (a duplicated tab copies sessionStorage) has the seat now. Stop here and forget

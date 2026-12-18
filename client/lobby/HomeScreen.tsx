@@ -39,6 +39,8 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   // The room whose seat was given up after the link stayed down: offered for a rejoin below.
   const [lostRoom, setLostRoom] = useState<{ code: string; name: string } | null>(null);
   const [offerSpectate, setOfferSpectate] = useState(false);
+  // The server was updated since this page loaded (badVersion): only a reload helps. Said once, with a reload button.
+  const [outdated, setOutdated] = useState(false);
   const saved = conn.savedSession;
   const [resuming, setResuming] = useState(() => !!saved && (!joinCode || joinCode === saved.code));
   const nameRef = useRef<HTMLInputElement>(null);
@@ -48,9 +50,16 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   useEffect(() => {
     if (status === 'lost') {
       const gone = conn.lostRoom;
+      const wrongBuild = conn.outdated;
       conn.leave();
       setResuming(false);
       setPending(null);
+      if (wrongBuild) {
+        setLostRoom(null);
+        setShown(null);
+        setOutdated(true);
+        return;
+      }
       setLostRoom(gone);
       setShown(gone ? null : { field: 'form', key: resuming ? 'home.sessionExpired' : 'home.lost' });
     }
@@ -67,6 +76,11 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
   // The server refused something we sent: show it at the right field and reset the half-open connection.
   useEffect(() => {
     if (!lastError || lastError.at < mountedAt.current) return;
+    if (lastError.code === 'badVersion') {
+      // The lost state above says it, with the reload button.
+      store.clearError();
+      return;
+    }
     if (lastError.code === 'replaced') {
       // Taken over while resuming here: the panel says it, nothing more to reset.
       store.clearError();
@@ -188,6 +202,19 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
               </button>
               <button type="button" className="lb-btn ghost" data-testid="lost-home" onClick={() => setLostRoom(null)}>
                 {t('home.toHome')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {outdated && (
+          <div className="lost-panel" role="alert" data-testid="outdated-panel">
+            <p>
+              <strong>{t('conn.outdated')}</strong>
+            </p>
+            <div className="lost-actions">
+              <button type="button" className="lb-btn primary" data-testid="reload" onClick={() => location.reload()}>
+                {t('conn.reload')}
               </button>
             </div>
           </div>

@@ -9,6 +9,7 @@ import {
   type LinkFaults,
   type MemoryLink,
   nextRandom,
+  PROTOCOL_VERSION,
   RECONNECT_BACKOFF_MS,
   LOBBY_SEAT_HOLD_MS,
   RECONNECT_GRACE_MS,
@@ -566,6 +567,75 @@ describe('Connection', () => {
     expect(storage.map.has('tot.session')).toBe(false);
     clock.advance(10_000);
     expect(a.conn.state.status).toBe('lost');
+  });
+
+  /*
+   * The host restarted the server with a newer build while this page stayed open: every hello from it carries the old
+   * protocol version. No retry can work, so the client must stop for good and ask for a reload, not reconnect forever.
+   */
+  describe('badVersion (the server was updated since the page loaded)', () => {
+    function oldPage(net: ReturnType<typeof network>, clock: Clock, storage = fakeStorage()) {
+      const conn = new Connection({
+        connect: () => {
+          const t = net.connect();
+          return {
+            ...t,
+            get isOpen() {
+              return t.isOpen;
+            },
+            send: (d: string) => {
+              const f = JSON.parse(d) as { m?: { v?: number } };
+              if (f.m && typeof f.m.v === 'number') f.m.v = PROTOCOL_VERSION - 1;
+              t.send(JSON.stringify(f));
+            },
+          };
+        },
+        storage,
+        clock,
+      });
+      const got: ServerMsg[] = [];
+      conn.onAny((m) => got.push(m));
+      return { conn, got, storage };
+    }
+
+    it('a resume after the update -> lost and outdated at once; no more sockets', () => {
+      const { clock, net, hub } = setup();
+      const storage = fakeStorage();
+      // Seated before the update (the token is from the old server; the version is checked first).
+      const a = client(net, clock, storage);
+      a.conn.create('Ann');
+      clock.advance(100);
+      const b = oldPage(net, clock, storage);
+      expect(b.conn.resume()).toBe(true);
+      clock.advance(100);
+      expect(b.got).toMatchObject([{ t: 'error', code: 'badVersion' }]);
+      expect(b.conn.state).toMatchObject({ status: 'lost', deadline: null });
+      expect(b.conn.outdated).toBe(true);
+      expect(b.conn.lostRoom).toBeNull();
+      expect(b.conn.savedSession).toBeNull();
+      const sockets = net.connectAt.length;
+      clock.advance(60_000);
+      expect(net.connectAt.length).toBe(sockets);
+      expect(b.conn.state.status).toBe('lost');
+      expect(net.current.a.isOpen).toBe(false);
+      expect(hub.sessionCount).toBe(1);
+    });
+
+    it('a first create or join -> lost and outdated; a later create clears it', () => {
+      const { clock, net } = setup();
+      const b = oldPage(net, clock);
+      b.conn.create('Bob');
+      clock.advance(100);
+      expect(b.conn.state.status).toBe('lost');
+      expect(b.conn.outdated).toBe(true);
+      const sockets = net.connectAt.length;
+      clock.advance(60_000);
+      expect(net.connectAt.length).toBe(sockets);
+      b.conn.join('ABCD', 'Bob');
+      expect(b.conn.outdated).toBe(false);
+      clock.advance(100);
+      expect(b.conn.outdated).toBe(true);
+    });
   });
 
   it('leave -> idle, the server forgets the session', () => {

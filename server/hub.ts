@@ -63,7 +63,7 @@ export interface RoomService {
   disconnected(s: Session): void;
 }
 
-/** How long a replaced socket stays open so its `replaced` error is delivered. */
+/** How long a replaced (or wrong-version) socket stays open so its error is delivered. */
 const REPLACED_CLOSE_MS = 50;
 
 export interface HubOptions {
@@ -222,7 +222,9 @@ export class Hub {
     const msg = parseClientMsg(JSON.stringify(inner ?? null));
     if (!msg || (msg.t !== 'create' && msg.t !== 'join')) return;
     if (msg.v !== PROTOCOL_VERSION) {
+      // A page from another build: nothing it says can work. Tell it and hang up (it must reload, not retry here).
       t.send(JSON.stringify({ m: { t: 'error', code: 'badVersion' } satisfies ServerMsg }));
+      this.clock.setTimeout(() => t.close(), REPLACED_CLOSE_MS);
       return;
     }
     if (msg.t === 'join' && msg.token) {

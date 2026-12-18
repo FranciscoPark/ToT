@@ -151,14 +151,27 @@ describe('Hub', () => {
     c.hello({ t: 'join', code: 'ZZZZ', name: 'Bob', v });
     clock.advance(20);
     expect(c.of('error')[0]).toMatchObject({ code: 'roomNotFound' });
-    c.hello({ t: 'create', name: 'Bob', v: v + 1 });
-    clock.advance(20);
-    expect(c.of('error')[1]).toMatchObject({ code: 'badVersion' });
     expect(hub.sessionCount).toBe(0);
     c.hello({ t: 'create', name: 'Bob', v });
     clock.advance(20);
     expect(c.of('welcome').length).toBe(1);
     expect(hub.sessionCount).toBe(1);
+  });
+
+  it('a page from another build gets badVersion, no session, and the socket is closed (it must reload)', () => {
+    const { hub, clock } = setup();
+    const c = client(hub, clock);
+    c.hello({ t: 'create', name: 'Bob', v: v + 1 });
+    clock.advance(20);
+    expect(c.of('error')).toMatchObject([{ code: 'badVersion' }]);
+    expect(hub.sessionCount).toBe(0);
+    clock.advance(100);
+    expect(c.closed).toBe(true);
+    const r = client(hub, clock);
+    r.hello({ t: 'join', code: 'ABCD', name: 'Bob', v: v + 1, token: 'old', ack: 3 });
+    clock.advance(200);
+    expect(r.of('error')).toMatchObject([{ code: 'badVersion' }]);
+    expect(r.closed).toBe(true);
   });
 
   it('drops malformed, oversized and unknown frames without throwing, before and after the handshake', () => {
