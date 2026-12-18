@@ -80,6 +80,11 @@ export interface ConnectionOptions {
 
 /** How long leave() waits for the server to ack its `leave` before handing it to the courier. */
 const LEAVE_ACK_MS = 1000;
+/**
+ * How long join() waits for a pending leave of the same room to settle before it opens its socket. Past it the leave
+ * is dropped and the join goes ahead (and takes the held seat over by nickname, decision #33).
+ */
+export const LEAVE_HOLD_MS = 3000;
 
 const TOKEN_KEY = 'tot.session';
 /** The reliable stream (sequence numbers, unacked attacks/dead/...) so a page reload resends what was in flight. */
@@ -127,6 +132,8 @@ export class Connection {
   private readonly storage: ConnectionOptions['storage'];
   /** Delivers leaves pressed while the link was down, on sockets of its own (never through this one's handlers). */
   private readonly courier: LeaveCourier;
+  /** A join waiting for a leave of the same room (holdForLeave): cancels the wait. */
+  private hold: (() => void) | null = null;
 
   constructor(opts: ConnectionOptions = {}) {
     this.clock = opts.clock ?? realClock;
@@ -219,6 +226,7 @@ export class Connection {
   }
 
   create(name: string): void {
+    this.hold?.();
     this.courier.flush();
     this.lost = null;
     this.wrongBuild = false;
@@ -229,13 +237,43 @@ export class Connection {
   }
 
   join(code: string, name: string, spectate?: boolean): void {
+    this.hold?.();
     this.courier.flush();
     this.lost = null;
     this.wrongBuild = false;
     this.replaced = null;
     if (this.session && this.session.code !== code) this.forgetSession();
     this.intent = { t: 'join', code, name, spectate };
-    this.open();
+    if (!this.holdForLeave(code)) this.open();
+  }
+
+  /**
+   * The player left this room while the link was down and now joins it again before that leave reached the server.
+   * The leave wins (owner, 2026-12-18: 나가기를 누르면 자리는 바로 비우기): wait until the courier has delivered it,
+   * or learnt the seat is gone (badToken/roomNotFound/expired), then join as a new player in a fresh seat; the left
+   * seat's wins are gone with it. Joining at once would race the courier, whose token resume marks the seat
+   * connected for a moment, and the name join would hear a plain nameTaken.
+   * The wait is bounded (LEAVE_HOLD_MS): if the leave has not settled by then (the courier cannot reach the server),
+   * the pending leave is dropped and the join goes ahead, so it takes the held seat over by nickname (decision #33).
+   * A pending leave for another room never delays a join.
+   */
+  private holdForLeave(code: string): boolean {
+    if (!this.courier.hasPending(code)) return false;
+    if (this.state.status !== 'connecting') this.setState({ ...this.state, status: 'connecting' });
+    const go = (timedOut: boolean) => {
+      cancel();
+      if (timedOut) this.courier.drop(code);
+      if (this.intent?.t === 'join' && this.intent.code === code) this.open();
+    };
+    const off = this.courier.onChange(() => !this.courier.hasPending(code) && go(false));
+    const timer = this.clock.setTimeout(() => go(true), LEAVE_HOLD_MS);
+    const cancel = () => {
+      off();
+      this.clock.clearTimeout(timer);
+      if (this.hold === cancel) this.hold = null;
+    };
+    this.hold = cancel;
+    return true;
   }
 
   /** Re-enter the saved session after a page reload. */
@@ -281,6 +319,7 @@ export class Connection {
    * no ack within LEAVE_ACK_MS, the courier delivers it on a socket of its own when the network is back.
    */
   leave(): void {
+    this.hold?.();
     const seat = this.session;
     const t = this.transport;
     const ch = this.channel;

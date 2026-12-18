@@ -90,10 +90,6 @@ describe('rooms: a leave delivered after the link came back', () => {
           srv.clock.advance(500);
         }
         expect(names(a.room)).toEqual(['Ann', 'Bob', 'Cy']);
-        // A new name Bob is refused while the seat is held.
-        const early = join(srv, code, 'Bob');
-        expect(early.got.at(-1)).toMatchObject({ t: 'error', code: 'nameTaken' });
-
         // The courier: resume with the token on a fresh stream, then leave as sequence 1.
         const courier = wire(srv);
         courier.hello({ t: 'join', code, name: 'Bob', v: PROTOCOL_VERSION, token, ack: 0, fresh: true });
@@ -125,4 +121,29 @@ describe('rooms: a leave delivered after the link came back', () => {
       });
     }
   }
+
+  /*
+   * With decision #33 a join by the same name while the seat is held takes it over (new token). The client never sends
+   * that join while a leave for the room is pending (Connection.holdForLeave); if it did (the hold timed out and the
+   * leave was dropped), a late courier with the old token hears badToken and removes nothing.
+   */
+  it('a same-name join before the leave takes the seat over; the old token then hears badToken and nothing is removed', () => {
+    const srv = server();
+    const a = join(srv, null, 'Ann');
+    const code = a.room!.code;
+    const b = join(srv, code, 'Bob');
+    const token = b.welcome()!.token;
+    const bobId = b.welcome()!.you;
+    b.link.cut();
+    srv.clock.advance(500);
+    const early = join(srv, code, 'Bob');
+    expect(early.welcome()).toMatchObject({ you: bobId, resumed: true, retaken: true });
+    const courier = wire(srv);
+    courier.hello({ t: 'join', code, name: 'Bob', v: PROTOCOL_VERSION, token, ack: 0, fresh: true });
+    srv.clock.advance(20);
+    expect(courier.got).toEqual([{ t: 'error', code: 'badToken' }]);
+    srv.clock.advance(50);
+    expect(names(a.room)).toEqual(['Ann', 'Bob']);
+    expect(a.room!.players.find((p) => p.name === 'Bob')).toMatchObject({ id: bobId, connected: true });
+  });
 });

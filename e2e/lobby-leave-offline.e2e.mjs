@@ -72,4 +72,29 @@ await test('mid-round: Bob loses the network and leaves from the game screen; ba
   assert((await bob2.page.locator('[data-testid="home"]').count()) === 1, 'Bob stays home');
   assert(problems.length === 0, problems.join('\n'));
 });
+// Owner decision: the leave wins. Kai leaves offline and joins again with the same name the moment the network is
+// back: the join waits for the leave to land, then Kai is a new player in a fresh seat (no "name taken").
+await test('rejoin by the same name right after an offline leave: one fresh seat, no name error', async () => {
+  await host.page.waitForSelector('[data-testid="room"]', { timeout: 30_000 });
+  const kai = await newPlayer('Kai');
+  await joinRoom(kai, app, code);
+  await host.page.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 2);
+  await blockSocket(kai, true);
+  await cutSocket(kai);
+  await host.page.waitForSelector('[data-testid="seat"][data-name="Kai"].off', { timeout: 10_000 });
+  await kai.page.click('[data-testid="leave"]');
+  await kai.page.waitForSelector('[data-testid="home"]');
+  await sleep(1500);
+  await blockSocket(kai, false);
+  if (await kai.page.locator('[data-testid="code-input"]').count()) await kai.page.fill('[data-testid="code-input"]', code);
+  await kai.page.fill('[data-testid="name-input"]', 'Kai');
+  await kai.page.click('[data-testid="join"]');
+  await kai.page.waitForSelector('[data-testid="room"]', { timeout: 10_000 });
+  assert((await kai.page.locator('[data-testid="name-error"][role="alert"]').count()) === 0, 'no name error');
+  assert((await kai.page.locator('[data-testid="retaken-notice"]').count()) === 0, 'a fresh seat, not the old one taken back');
+  await host.page.waitForFunction(() => document.querySelectorAll('[data-testid="seat"]').length === 2);
+  assert(JSON.stringify(await seats(host)) === JSON.stringify(['Kai', 'Mira']), `Kai once, connected: ${await seats(host)}`);
+  assert(!(await kai.page.evaluate(() => localStorage.getItem('tot.leaves'))), 'pending leave cleared');
+  assert(problems.length === 0, problems.join('\n'));
+});
 await done();

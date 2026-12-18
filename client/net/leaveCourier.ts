@@ -56,6 +56,8 @@ export class LeaveCourier {
   private readonly storage: Store | null;
   /** Without storage (blocked) the list lives here only, until the page goes. */
   private memory: PendingLeave[] = [];
+  /** Told whenever the list changes (a leave delivered, given up, expired or dropped). */
+  private readonly listeners = new Set<() => void>();
 
   constructor(opts: { connect: () => Transport; clock: Clock; storage: Store | null }) {
     this.connectFn = opts.connect;
@@ -78,6 +80,22 @@ export class LeaveCourier {
     list.push({ code: seat.code, token: seat.token, name: seat.name, at: this.clock.now() });
     this.write(list);
     this.flush();
+  }
+
+  /** Is a leave for this room still on its way? */
+  hasPending(code: string): boolean {
+    return this.pending.some((p) => p.code === code);
+  }
+
+  /** Call `fn` whenever the list changes; returns the unsubscribe. */
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Give up the leaves for this room now (their sockets close; the server's hold rules decide, as without them). */
+  drop(code: string): void {
+    for (const p of this.read()) if (p.code === code) this.done(p.token);
   }
 
   /** Try every pending leave now (page load, network back, page visible again); a try in flight is left alone. */
@@ -177,13 +195,16 @@ export class LeaveCourier {
 
   private write(list: PendingLeave[]) {
     this.memory = list;
-    if (!this.storage) return;
-    try {
-      if (list.length) this.storage.setItem(LEAVES_KEY, JSON.stringify(list));
-      else this.storage.removeItem(LEAVES_KEY);
-    } catch {
-      /* blocked storage: kept in memory for this page */
+    if (this.storage) {
+      try {
+        if (list.length) this.storage.setItem(LEAVES_KEY, JSON.stringify(list));
+        else this.storage.removeItem(LEAVES_KEY);
+      } catch {
+        /* blocked storage: kept in memory for this page */
+      }
     }
+    // After the store is written: a listener reads the list again.
+    for (const fn of [...this.listeners]) fn();
   }
 }
 
