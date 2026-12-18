@@ -128,6 +128,30 @@ svg {
   color: var(--danger-text);
 }
 
+/* ---------- Host change notice (over every screen). ---------- */
+.host-notice {
+  position: fixed;
+  top: calc(var(--space-sm) + 3rem);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - var(--space-xl));
+  z-index: var(--z-banner);
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  box-shadow: 0 var(--space-2xs) var(--space-md) var(--shadow);
+  text-align: center;
+  pointer-events: none;
+}
+/* Lobby and results: where the room toast sits, clear of the header buttons. In a round: under the top bar. */
+.host-notice[data-place='bottom'] {
+  top: auto;
+  bottom: max(var(--space-lg), calc(var(--safe-bottom) + var(--space-sm)));
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

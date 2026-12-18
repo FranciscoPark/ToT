@@ -14,25 +14,6 @@ export function RoomScreen() {
   const me = useStore((s) => s.me);
   const lanUrls = useStore((s) => s.lanUrls);
   const lastError = useStore((s) => s.lastError);
-  const [hostNote, setHostNote] = useState<string | null>(null);
-  const prevHost = useRef<string | null>(null);
-
-  // Tell everyone when the host badge moves (the host left).
-  useEffect(() => {
-    if (!room) return;
-    const was = prevHost.current;
-    prevHost.current = room.hostId;
-    if (was && was !== room.hostId) {
-      const h = [...room.players, ...room.spectators].find((p) => p.id === room.hostId);
-      if (h) setHostNote(t('room.hostMoved', { name: h.name }));
-    }
-  }, [room?.hostId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!hostNote) return;
-    const id = setTimeout(() => setHostNote(null), 5000);
-    return () => clearTimeout(id);
-  }, [hostNote]);
-
   // Refusals worth showing (not the host, not enough players...) for a few seconds.
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
@@ -71,9 +52,9 @@ export function RoomScreen() {
         </button>
       </header>
 
-      {(hostNote || toast) && (
+      {toast && (
         <p className="toast" role="status" data-testid="toast">
-          {toast ?? hostNote}
+          {toast}
         </p>
       )}
 

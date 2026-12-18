@@ -82,7 +82,6 @@ export const lobby = {
   'room.readyHint': 'If you are not ready, you will watch this match.',
   'room.waitHost': 'Waiting for the host to start.',
   'room.spectating': 'You are watching: the room had no free seat.',
-  'room.hostMoved': '{name} is the host now.',
   // Results
   'results.title': 'Match results',
   'results.winner': '{name} wins the match',
