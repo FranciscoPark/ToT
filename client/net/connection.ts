@@ -76,6 +76,12 @@ export class Connection {
   private intent: Intent | null = null;
   private session: { code: string; token: string; name: string } | null = null;
   private lost: { code: string; name: string } | null = null;
+  /**
+   * The seat another tab took over (`replaced`). Kept in memory only, never in storage, so that this tab can take it
+   * back when the player asks (takeBack); nothing takes it back by itself, or two tabs with one token would steal the
+   * seat from each other forever.
+   */
+  private replaced: { code: string; token: string; name: string } | null = null;
   private handlers = new Map<string, Set<(m: ServerMsg) => void>>();
   private stateCbs = new Set<(s: ConnState) => void>();
   private timer: unknown = null;
@@ -133,6 +139,38 @@ export class Connection {
     return this.lost;
   }
 
+  /** The room this tab was pushed out of by another tab with the same token (e.g. "Duplicate tab"). Cleared by create/join/takeBack/dismissReplaced. */
+  get replacedRoom(): { code: string; name: string } | null {
+    return this.replaced && { code: this.replaced.code, name: this.replaced.name };
+  }
+
+  /** Take the seat back from the other tab (an explicit player action only: the other tab then stops the same way). */
+  takeBack(): boolean {
+    const r = this.replaced;
+    if (!r) return false;
+    this.replaced = null;
+    this.lost = null;
+    this.session = r;
+    // The other tab's join reset the server's channel: start both directions over with an empty channel, like a
+    // reload without a saved stream (nothing queued while this tab was out may be replayed into the seat).
+    this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
+    this.welcomed = false;
+    this.restoredStream = false;
+    this.attempt = 0;
+    this.you = '';
+    this.garbageRound = 0;
+    this.gid = 0;
+    this.state = { status: 'idle', rttMs: this.state.rttMs, deadline: null };
+    this.intent = { t: 'join', code: r.code, name: r.name };
+    this.open();
+    return true;
+  }
+
+  /** Forget the room another tab took over (the player went on without it). */
+  dismissReplaced(): void {
+    this.replaced = null;
+  }
+
   /** Server clock now, estimated (ms epoch). */
   serverNow(): number {
     return this.clock.now() + this.clockSync.offset;
@@ -145,6 +183,7 @@ export class Connection {
 
   create(name: string): void {
     this.lost = null;
+    this.replaced = null;
     this.forgetSession();
     this.intent = { t: 'create', name };
     this.open();
@@ -152,6 +191,7 @@ export class Connection {
 
   join(code: string, name: string, spectate?: boolean): void {
     this.lost = null;
+    this.replaced = null;
     if (this.session && this.session.code !== code) this.forgetSession();
     this.intent = { t: 'join', code, name, spectate };
     this.open();
@@ -327,7 +367,23 @@ export class Connection {
           // The server no longer knows this seat (restart, or grace over and the room is gone).
           if (this.session) this.giveUp(msg.code === 'badToken');
         }
-        if (msg.code === 'replaced') this.intent = null;
+        if (msg.code === 'replaced') {
+          // Another tab with this token (a duplicated tab copies sessionStorage) has the seat now. Stop here and forget
+          // the saved session, or home would resume it and take the seat back, and the other tab the same, forever.
+          // The session is set from the first welcome (or the saved one after a reload) until leave(); another tab can only
+          // hold the token after that welcome, and the server only replaces a socket with a session. So it is null here
+          // only after leave() (the player left on purpose: nothing to tell).
+          if (this.session) this.replaced = this.session;
+          this.intent = null;
+          // Done with this socket at once (as giveUp): nothing the play lane sends from now on goes anywhere.
+          this.stopTimers();
+          const t = this.transport;
+          this.transport = null;
+          this.channel.detach();
+          t?.close();
+          this.forgetSession();
+          this.setState({ status: 'idle', rttMs: this.state.rttMs, deadline: null });
+        }
         break;
     }
     for (const fn of this.handlers.get(msg.t) ?? []) fn(msg);
