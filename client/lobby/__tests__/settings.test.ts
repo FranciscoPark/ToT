@@ -41,6 +41,18 @@ describe('settings persistence', () => {
     expect(back.keys.left).toEqual(DEFAULT_HANDLING.keys.left);
   });
 
+  it('saved bindings with reserved keys are cleaned on load', () => {
+    g.localStorage!.setItem(
+      'tot.handling',
+      JSON.stringify({ dasMs: 120, keys: { hold: ['KeyM'], cw: ['Digit9', 'KeyX'], left: ['Digit0', 'Escape'] } }),
+    );
+    const h = loadHandling();
+    expect(h.keys.hold).toEqual(DEFAULT_HANDLING.keys.hold);
+    expect(h.keys.cw).toEqual(['KeyX']);
+    expect(h.keys.left).toEqual(DEFAULT_HANDLING.keys.left);
+    expect(h.dasMs).toBe(120);
+  });
+
   it('a corrupt stored value falls back to defaults', () => {
     g.localStorage!.setItem('tot.handling', '{nope');
     expect(loadHandling()).toEqual(DEFAULT_HANDLING);
@@ -105,6 +117,12 @@ describe('key binding', () => {
   });
   it('refuses Escape and the target keys 1-5', () => {
     for (const code of ['Escape', 'Digit1', 'Digit5']) {
+      expect(isReservedKey(code)).toBe(true);
+      expect(bindKey(DEFAULT_HANDLING, 'hold', code)).toMatchObject({ ok: false, reason: 'reserved' });
+    }
+  });
+  it('refuses M (mute) and 0/9 (target mode)', () => {
+    for (const code of ['KeyM', 'Digit0', 'Digit9']) {
       expect(isReservedKey(code)).toBe(true);
       expect(bindKey(DEFAULT_HANDLING, 'hold', code)).toMatchObject({ ok: false, reason: 'reserved' });
     }
