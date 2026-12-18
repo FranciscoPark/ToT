@@ -52,6 +52,33 @@ await test('join by invite link: code is prefilled, nickname only', async () => 
   assert((await guest.locator('[data-testid="start"]').count()) === 0, 'guest has no start button');
 });
 
+await test('invite page: the language switch is reachable by keyboard, switches to English and survives a reload', async () => {
+  const p = await newPlayer('lang');
+  await p.goto(link);
+  await p.waitForSelector('[data-testid="invite-note"]');
+  assert((await p.locator('[data-testid="home-lang-ko"]').getAttribute('aria-checked')) === 'true', 'Korean is the default');
+  await p.focus('[data-testid="name-input"]');
+  let reached = false;
+  for (let i = 0; i < 6 && !reached; i++) {
+    await p.keyboard.press('Tab');
+    reached = await p.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'home-lang-en');
+  }
+  assert(reached, 'Tab reaches the English option');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.documentElement.lang === 'en');
+  assert(/join|invited/i.test(await text(p, '[data-testid="invite-note"]')), 'invite card is English');
+  assert(/^Join/i.test(await text(p, '[data-testid="join"]')), `join button English: ${await text(p, '[data-testid="join"]')}`);
+  await screenshot(p, 'lobby-invite-en');
+  await p.reload();
+  await p.waitForSelector('[data-testid="invite-note"]');
+  assert((await p.locator('[data-testid="home-lang-en"]').getAttribute('aria-checked')) === 'true', 'English kept after reload');
+  assert(/^Join/i.test(await text(p, '[data-testid="join"]')), 'still English after reload');
+  await p.goto(app.url);
+  await p.waitForSelector('[data-testid="home-lang-en"]');
+  assert((await p.locator('[data-testid="home-lang-en"]').getAttribute('aria-checked')) === 'true', 'home page shows the same choice');
+  await p.context().close();
+});
+
 const third = await newPlayer('third');
 await test('duplicate nickname is rejected next to the name field, and a new name then works', async () => {
   await third.goto(link);

@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { NAME_MAX_LENGTH, ROOM_CODE_LENGTH } from '../../shared/index.ts';
 import { navigate } from '../app/router.ts';
-import { errorText, type MessageKey, useI18n } from '../i18n/index.ts';
+import { errorText, LANGS, type MessageKey, useI18n } from '../i18n/index.ts';
 import { store, useStore } from '../store/store.ts';
 import { HowToPlayButton } from './HowToPlay.tsx';
 import { checkCode, checkName, errorField, normalizeCode } from './forms.ts';
@@ -23,7 +23,7 @@ interface Shown {
  * welcome arrives (App follows room.phase).
  */
 export function HomeScreen({ joinCode }: { joinCode: string | null }) {
-  const { t } = useI18n();
+  const { t, lang, setLang } = useI18n();
   const conn = store.conn;
   const status = useStore((s) => s.conn.status);
   const lastError = useStore((s) => s.lastError);
@@ -283,6 +283,14 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
             </>
           )}
         </footer>
+
+        <div className="home-lang" role="radiogroup" aria-label={t('settings.language')} data-testid="home-lang">
+          {LANGS.map((l) => (
+            <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} data-testid={`home-lang-${l.id}`} lang={l.id} onClick={() => setLang(l.id)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
       </div>
     </main>
   );
