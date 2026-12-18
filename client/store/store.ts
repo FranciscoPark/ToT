@@ -82,6 +82,8 @@ export interface ClientState {
    * screen, so it survives lobby -> game -> results. Never set by the first room view after joining or resuming.
    */
   hostChange: HostChange | null;
+  /** When this tab took a held seat back by nickname (welcome.retaken), for a short notice; else null. */
+  retakenAt: number | null;
   local: LocalPlay;
 }
 
@@ -113,6 +115,7 @@ export function initialState(): ClientState {
     matchEnd: null,
     lastError: null,
     hostChange: null,
+    retakenAt: null,
     local: EMPTY_LOCAL,
   };
 }
@@ -121,7 +124,7 @@ export function initialState(): ClientState {
 export function reduce(s: ClientState, msg: ServerMsg, now = Date.now()): ClientState {
   switch (msg.t) {
     case 'welcome':
-      return { ...s, me: { id: msg.you, spectator: msg.spectator }, room: msg.room, lanUrls: msg.lanUrls, lastError: null, hostChange: null };
+      return { ...s, me: { id: msg.you, spectator: msg.spectator }, room: msg.room, lanUrls: msg.lanUrls, lastError: null, hostChange: null, retakenAt: msg.retaken ? now : null };
     case 'room': {
       // Seat <-> spectators moves (spectate message, a seat freed) only show in the room view.
       const spectator = s.me ? !msg.room.players.some((p) => p.id === s.me!.id) : false;

@@ -40,13 +40,19 @@ export interface Session {
   /** Send to this player; reliable types queue while disconnected and replay on resume. */
   send(msg: ServerMsg): void;
   /** Answer the handshake: binds the session (and replays its outbox on a resume). */
-  welcome(room: RoomView, opts: { spectator: boolean; resumed: boolean }): void;
+  welcome(room: RoomView, opts: { spectator: boolean; resumed: boolean; retaken?: boolean }): void;
   /** Report an error to this player. */
   error(code: ErrorCode, detail?: string): void;
   /** The last resume came from a reloaded page (join.fresh or join.reload): its game state is only the snapshot. */
   readonly reloaded?: boolean;
   /** Reliable messages sent but not acked yet: a resume replays exactly these on the stream. */
   unacked?(): ServerMsg[];
+  /**
+   * Join by nickname into a held seat (decision #33): bind this handshake's socket to `held` instead of this new
+   * session. `held` gets a new token (the old one stops working) and a fresh stream, like a `fresh` reload. False when
+   * `held` still has a socket bound (then it is not held, and the name is simply taken).
+   */
+  takeOver?(held: Session): boolean;
 }
 
 /** What the server lane implements (server/rooms/). Every call is wrapped in try/catch by the hub. */
@@ -83,7 +89,8 @@ class SessionImpl implements Session {
   /** Replaced when a client comes back with no memory of the stream (page reload): `join.fresh`. */
   channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
   readonly id: string;
-  readonly token: string;
+  /** Rotated when another socket takes the seat over by nickname (takeOver). */
+  token: string;
   private readonly hub: Hub;
 
   constructor(hub: Hub, id: string, token: string) {
@@ -104,7 +111,11 @@ class SessionImpl implements Session {
     this.channel.send(msg, this.hub.now());
   }
 
-  welcome(room: RoomView, opts: { spectator: boolean; resumed: boolean }) {
+  takeOver(held: Session): boolean {
+    return this.hub.takeOver(this, held);
+  }
+
+  welcome(room: RoomView, opts: { spectator: boolean; resumed: boolean; retaken?: boolean }) {
     const t = this.transport;
     if (!t) return;
     this.welcomed = true;
@@ -117,6 +128,7 @@ class SessionImpl implements Session {
       serverNow: this.hub.now(),
       lanUrls: this.hub.lanUrls,
       resumed: opts.resumed,
+      ...(opts.retaken && { retaken: true }),
       ack: this.channel.receivedSeq,
     };
     t.send(JSON.stringify({ a: this.channel.receivedSeq, m: msg }));
@@ -176,6 +188,30 @@ export class Hub {
       const link = this.links.get(t);
       if (link) link.session = null;
     }
+  }
+
+  /**
+   * `joiner` (a handshake that has not been welcomed) takes over `held`, a session whose socket is gone: the socket
+   * moves to `held`, which gets a new token and a fresh reliable stream. Nothing queued for the old stream is sent:
+   * the new page has no memory of it, and the room redelivers what the game needs from the board copy (reloaded).
+   */
+  takeOver(joiner: SessionImpl, held: Session): boolean {
+    const impl = this.byToken.get(held.token);
+    const t = joiner.transport;
+    if (!impl || impl === joiner || impl.transport || !t) return false;
+    this.byToken.delete(impl.token);
+    this.byToken.delete(joiner.token);
+    impl.token = randomBytes(12).toString('base64url');
+    this.byToken.set(impl.token, impl);
+    impl.channel.detach();
+    impl.channel = new ReliableChannel<ServerMsg, ClientMsg>({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
+    impl.reloaded = true;
+    impl.transport = t;
+    joiner.transport = null;
+    const link = this.links.get(t);
+    if (link) link.session = impl;
+    this.log(`session ${impl.id} taken over by nickname`);
+    return true;
   }
 
   /** Sessions currently known (tests, metrics). */
@@ -263,7 +299,8 @@ export class Hub {
     if (!s.welcomed) {
       // Refused (bad code, name taken, ...): the socket may try again with a new handshake.
       this.byToken.delete(s.token);
-      link.session = null;
+      // After a takeover (decision #33) the socket belongs to the held session now.
+      if (link.session === s) link.session = null;
     }
   }
 

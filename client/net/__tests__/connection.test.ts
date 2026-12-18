@@ -523,6 +523,63 @@ describe('Connection', () => {
     expect(b.conn.takeBack()).toBe(false);
   });
 
+  /*
+   * Decision #33: a tab that dropped (link down, or closed) and a new tab that joins with the same name. The new tab
+   * takes the seat on a new token and a new stream; the old tab, when its link returns, gets badToken and stops
+   * (lost, offered a rejoin), and nothing resumes it by itself, so the two tabs never pass the seat back and forth.
+   */
+  it('takeover by name: a new tab gets the seat on a fresh stream; the old token stops with badToken, no loop', () => {
+    const { clock, net, hub } = setup();
+    const host = client(net, clock);
+    host.conn.create('Host');
+    clock.advance(100);
+    const code = host.lastRoom()!.code;
+    const oldStorage = fakeStorage();
+    const a = client(net, clock, oldStorage);
+    a.conn.join(code, 'Ann');
+    clock.advance(100);
+    const id = (a.welcomes()[0] as { you: string }).you;
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(100);
+    const oldToken = JSON.parse(oldStorage.map.get('tot.session')!).token;
+    // A's network goes away; its socket closes, so the server counts it disconnected.
+    net.down = true;
+    a.link!.cut();
+    clock.advance(1000);
+    expect(a.conn.state.status).toBe('reconnecting');
+    // Same tab or a new one: a join by name with no token.
+    net.down = false;
+    const b = client(net, clock);
+    b.conn.join(code, 'ann');
+    clock.advance(100);
+    expect(b.welcomes()[0]).toMatchObject({ you: id, resumed: true, retaken: true });
+    expect(b.conn.state.status).toBe('connected');
+    const newToken = JSON.parse(b.storage.map.get('tot.session')!).token;
+    expect(newToken).not.toBe(oldToken);
+    expect(b.lastRoom()!.players.find((p) => p.id === id)).toMatchObject({ connected: true, ready: true });
+    // The new stream works both ways.
+    b.conn.send({ t: 'ready', ready: false });
+    clock.advance(200);
+    expect(host.lastRoom()!.players.find((p) => p.id === id)!.ready).toBe(false);
+    // A's retry with the old token: badToken, lost, the room offered for a rejoin; nothing retries after that.
+    clock.advance(10_000);
+    expect(a.got.some((m) => m.t === 'error' && m.code === 'badToken')).toBe(true);
+    expect(a.conn.state.status).toBe('lost');
+    expect(a.conn.savedSession).toBeNull();
+    expect(a.conn.lostRoom).toEqual({ code, name: 'Ann' });
+    const joins = net.connectAt.length;
+    clock.advance(30_000);
+    expect(net.connectAt.length).toBe(joins);
+    expect(b.conn.state.status).toBe('connected');
+    expect(b.welcomes()).toHaveLength(1);
+    expect(hub.sessionCount).toBe(2);
+    // Rejoining from the old tab while the new one is connected: the name is simply taken.
+    a.conn.join(code, 'Ann');
+    clock.advance(100);
+    expect(a.got.at(-1)).toEqual({ t: 'error', code: 'nameTaken' });
+    expect(b.conn.state.status).toBe('connected');
+  });
+
   it('replaced: the socket is dropped at once; what the play lane sends while out is never delivered after takeBack()', () => {
     const { clock, net, handled } = setup();
     const storage = fakeStorage();

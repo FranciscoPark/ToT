@@ -8,6 +8,7 @@ import { PracticeScreen } from '../play/PracticeScreen.tsx';
 import { useStore } from '../store/store.ts';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { HostNotice } from './HostNotice.tsx';
+import { RetakenNotice } from './RetakenNotice.tsx';
 import { useRoute } from './router.ts';
 
 /**
@@ -33,6 +34,7 @@ export function App() {
     <>
       <ConnectionBanner />
       <HostNotice />
+      <RetakenNotice />
       {screen}
     </>
   );

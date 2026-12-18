@@ -359,7 +359,12 @@ export class Connection {
         this.gid = Math.max(this.gid, msg.id);
         break;
       case 'welcome': {
-        if (!msg.resumed) this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t) });
+        if (!msg.resumed || msg.retaken) this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t) });
+        if (msg.retaken) {
+          // A held seat taken back by nickname: a new stream, and nothing of an earlier seat's garbage count.
+          this.garbageRound = 0;
+          this.gid = 0;
+        }
         const t = this.transport!;
         this.channel.attach((d) => t.send(d), msg.ack, this.clock.now());
         this.session = { code: msg.room.code, token: msg.token, name: this.intent?.name ?? this.session?.name ?? '' };

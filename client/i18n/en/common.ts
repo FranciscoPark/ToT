@@ -10,6 +10,7 @@ export const common = {
   'conn.heldSeat': 'Seat held · reconnecting…',
   'host.moved': '{name} is the host now.',
   'host.you': 'You are the host now. You start the next match.',
+  'conn.retaken': 'Back in the seat you dropped from',
   'error.roomNotFound': 'No room with that code.',
   'error.nameTaken': 'Someone in the room already uses that name.',
   'error.nameInvalid': 'Enter a name of 1-12 characters.',
