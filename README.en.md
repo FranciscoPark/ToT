@@ -16,7 +16,7 @@ In ToT (working title) clearing lines sends garbage lines to your opponents, and
 
 - [Node.js](https://nodejs.org/) **22.18 or newer** (24 LTS recommended). Check with `node -v` in a terminal (PowerShell or Command Prompt on Windows). The server runs TypeScript source directly with Node's type stripping, which is not on by default below 22.18. If your Node is too old, `npm install` tells you first.
 - Git (or use **Code > Download ZIP** on the GitHub page and unzip it).
-- A browser: current Chrome, Edge, Firefox or Safari. There is no touch control yet.
+- A browser: current Chrome, Edge, Firefox or Safari. Phones and tablets play with on-screen buttons (step 5 under "Playing from a phone on the same Wi-Fi" below).
 
 **Steps**
 
@@ -120,6 +120,8 @@ A dropped connection does not end the game. The screen shows a reconnecting noti
 | Z | Rotate counter-clockwise |
 | C | Hold |
 | 1 - 5 | Pick a target directly (opponents in seat order, not counting you) |
+
+On phones and tablets you play with on-screen buttons. The left thumb has ◀ ▶ (hold to repeat) and ▼; the right thumb has the two rotations, hold and drop. Drop acts when you lift your finger on the button. Tap an opponent's board to aim at them, and use the button in the top bar to switch between random and retaliate.
 
 Keys and DAS/ARR/SDF can be changed on the settings screen. The **How to play** button on the home screen and in the waiting room shows the controls and the attack table.
 
