@@ -93,8 +93,15 @@ await test('reload mid-round resumes the same board', async () => {
   await bot.playPath(plan.path.slice(0, 3));
   const board = await ds(a, 'board');
   const pieces = await dsNum(a, 'pieces');
+  // The reloaded page has no round until the resume lands: it must not show the sit-out wall meanwhile.
+  await a.context.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="sit-out-note"], .spectator-view')) window.__sawSitOut = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
   await a.page.reload();
   await waitPlaying(a, 20000);
+  assert(!(await a.page.evaluate(() => window.__sawSitOut)), 'no sit-out wall while the reloaded page waits for its round');
   await waitDs(a, 'board', (v) => v !== undefined, 5000);
   assert((await ds(a, 'board')) === board, 'same board after reload');
   assert((await dsNum(a, 'pieces')) === pieces, 'same piece count');

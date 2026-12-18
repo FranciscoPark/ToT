@@ -68,7 +68,7 @@ describe('a seated player sitting the round out', () => {
     const s = stateOf({ players: 3, sitOut: 'late' });
     expect(sitsOut(s)).toBe(true);
     expect(sitOutReason(s)).toBe('nextRound');
-    expect(opponents(s).map((o) => o.id)).toEqual(['p1', 'p2', 'p3']);
+    expect(opponents(s).map((o) => [o.id, o.hotkey])).toEqual([['p1', null], ['p2', null], ['p3', null]]);
     expect(railOpponents(s, 'left')).toEqual([]);
     expect(topBarOf(s, 0).modes).toEqual([]);
   });
@@ -82,6 +82,17 @@ describe('a seated player sitting the round out', () => {
     expect(sitsOut(stateOf({ players: 3, spectator: true }))).toBe(false);
     expect(topBarOf(stateOf({ players: 3 }), 0).modes.length).toBeGreaterThan(1);
   });
+  it('a round player whose page reloaded (no round until the resume lands) keeps its own field', () => {
+    const s = stateOf({ players: 3 });
+    const reloaded = { ...s, round: null };
+    expect(sitsOut(reloaded)).toBe(false);
+    expect(sitOutReason(reloaded)).toBeNull();
+  });
+  it('a waiting late joiner with no snapshot (joined during a round result) sits out', () => {
+    const s = stateOf({ players: 3, sitOut: 'late' });
+    expect(sitsOut({ ...s, round: null })).toBe(true);
+    expect(sitsOut({ ...stateOf({ players: 3, sitOut: 'match' }), round: null })).toBe(false);
+  });
   it('a mid-round resume snapshot leaves my own board empty when I am not in the round', () => {
     const s = stateOf({ players: 2, sitOut: 'late', phase: 'lobby' });
     const r = s.round!;
@@ -91,7 +102,10 @@ describe('a seated player sitting the round out', () => {
     }, NOW);
     expect(next.round!.round).toBe(4);
     expect(next.ownBoard).toBeNull();
+    expect(next.round!.resumed).toBe(false);
     expect(sitsOut(next)).toBe(true);
+    // A round player's resume restores its own board.
+    expect(reduce({ ...next, me: { id: 'p1', spectator: false } }, { t: 'resume', round: { round: 4, seed: 1, startAt: NOW - 5000, players: r.players, settings: r.settings, alive: r.players, boards: {}, targets: {}, places: {} } }, NOW).round!.resumed).toBe(true);
   });
 });
 

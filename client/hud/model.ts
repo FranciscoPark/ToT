@@ -48,12 +48,15 @@ export function isSpectator(s: Pick<ClientState, 'me'>): boolean {
 
 /**
  * I have a seat but no part in the round on screen: I joined mid-round (I play from the next one), or I did not
- * press ready before the match started (I sit the match out). Such a player watches like a spectator. True too
- * while no round is known yet (a mid-round join before its snapshot lands).
+ * press ready before the match started (I sit the match out). Such a player watches like a spectator. With no round
+ * known yet only a waiting late joiner sits out (joined during a round result, when there is no snapshot): a round
+ * player whose page just reloaded has no round until the resume lands and keeps its own field.
  */
-export function sitsOut(s: Pick<ClientState, 'me' | 'round'>): boolean {
+export function sitsOut(s: Pick<ClientState, 'me' | 'round' | 'room'>): boolean {
   const me = s.me;
-  return !!me && !me.spectator && !s.round?.players.includes(me.id);
+  if (!me || me.spectator) return false;
+  if (!s.round) return meView(s)?.waiting ?? false;
+  return !s.round.players.includes(me.id);
 }
 
 /** Why I sit out, for the note over the watch wall: 'nextRound' (late joiner) or 'match' (not ready at the start). */
@@ -78,7 +81,7 @@ export function opponents(s: RailState): OpponentVM[] {
         id: p.id,
         name: p.name,
         wins: p.wins,
-        hotkey: !isSpectator(s) && ++key <= 5 ? key : null,
+        hotkey: !isSpectator(s) && !sitsOut(s) && ++key <= 5 ? key : null,
         cells: board?.cells ?? null,
         pending: board?.pending ?? 0,
         connected: p.connected,
