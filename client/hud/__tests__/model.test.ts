@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COLS, VISIBLE_ROWS, decodeBoard } from '../../../shared/index.ts';
 import { initialState, reduce, type ClientState } from '../../store/store.ts';
-import { badgeOf, boardPath, elapsedMs, formatClock, iAmOut, meterOf, opponents, overlayOf, railOpponents, sitOutReason, sitsOut, topBarOf } from '../model.ts';
+import { badgeOf, boardPath, elapsedMs, formatClock, heldOut, iAmOut, meterOf, opponents, overlayOf, railOpponents, resumeKeepsMe, sitOutReason, sitsOut, topBarOf } from '../model.ts';
 import { scenario, stackBoard, type ScenarioOptions } from '../preview/fixtures.ts';
 
 const NOW = 1_000_000;
@@ -170,6 +170,37 @@ describe('connection badge', () => {
     expect(badgeOf(s({ status: 'reconnecting', rttMs: 0, deadline: NOW + 7200 }), NOW)).toEqual({ kind: 'reconnecting', seconds: 8 });
     expect(badgeOf(s({ status: 'reconnecting', rttMs: 0, deadline: NOW - 50 }), NOW)).toEqual({ kind: 'reconnecting', seconds: 0 });
     expect(badgeOf(s({ status: 'lost', rttMs: 0, deadline: null }), NOW)).toEqual({ kind: 'lost' });
+  });
+});
+
+describe('held out of the round past the reconnect grace', () => {
+  const me = { id: 'p1', spectator: false };
+  const at = (conn: ClientState['conn'], places: Record<string, number> = {}, who = me) => ({ conn, me: who, places });
+  const down = (deadline: number): ClientState['conn'] => ({ status: 'reconnecting', rttMs: 0, deadline });
+  const up: ClientState['conn'] = { status: 'connected', rttMs: 30, deadline: null };
+  it('plays on inside the grace, stops when the badge reaches 0 s', () => {
+    expect(heldOut(false, at(down(NOW + 1)), NOW)).toBe(false);
+    expect(heldOut(false, at(down(NOW)), NOW)).toBe(true);
+    expect(badgeOf({ conn: down(NOW) }, NOW)).toEqual({ kind: 'reconnecting', seconds: 0 });
+    expect(badgeOf({ conn: down(NOW + 1) }, NOW)).toEqual({ kind: 'reconnecting', seconds: 1 });
+  });
+  it('stays held when the link comes back, until a resume of this round lists me alive', () => {
+    expect(heldOut(true, at(up), NOW)).toBe(true);
+    const snap = (round: number, alive: string[]) => ({ round: { round, alive } });
+    expect(resumeKeepsMe(snap(4, ['p1', 'p2']), 4, 'p1')).toBe(true);
+    expect(resumeKeepsMe(snap(4, ['p2']), 4, 'p1')).toBe(false);
+    // No round (it is over) or another round: says nothing about mine, stay held until the next start.
+    expect(resumeKeepsMe({ round: null }, 4, 'p1')).toBe(false);
+    expect(resumeKeepsMe(snap(5, ['p1', 'p2']), 4, 'p1')).toBe(false);
+    // After an unholding resume the latch restarts from false and the (empty) places decide.
+    expect(heldOut(false, at(up, {}), NOW)).toBe(false);
+  });
+  it('held when the server counted me out, whatever the link', () => {
+    expect(heldOut(false, at(up, { p1: 2 }), NOW)).toBe(true);
+    expect(heldOut(false, at(up, { p2: 2 }), NOW)).toBe(false);
+  });
+  it('never for a spectator', () => {
+    expect(heldOut(true, at(down(NOW - 5000), { p1: 2 }, { id: 'p1', spectator: true }), NOW)).toBe(false);
   });
 });
 

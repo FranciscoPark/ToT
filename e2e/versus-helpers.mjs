@@ -3,7 +3,7 @@
  * own server and browser through setup(); nothing here holds state between files.
  *
  * What the tests read from the page (all set by client/play/PlayField.tsx on [data-testid="playfield"]):
- *   data-elapsed ms since round start, data-pieces / data-lines / data-dead, data-x / data-y of the active piece,
+ *   data-elapsed ms since round start, data-pieces / data-lines / data-dead, data-held (stopped: out by the server's say), data-x / data-y of the active piece,
  *   data-pending (queued garbage), data-sent / data-received (lines sent after cancelling / garbage taken in),
  *   data-garbage-in (garbage lines that have risen into the board), data-seed, data-board (packed visible cells).
  */
@@ -22,11 +22,16 @@ export async function setup() {
   const players = [];
   async function newPlayer(name, { viewport = { width: 1280, height: 720 } } = {}) {
     const context = await browser.newContext({ viewport });
-    // Wrap WebSocket so a test can drop the link (cutSocket) and keep it down (blockSocket) like a dead network.
+    // Wrap WebSocket so a test can drop the link (cutSocket) and keep it down (blockSocket) like a dead network;
+    // Date.now can be skewed (window.__skew).
     await context.addInitScript(() => {
       const Real = window.WebSocket;
       window.__sockets = [];
       window.__block = false;
+      // Wall-clock skew (ms) a test can set to put this page's clock ahead of the server's.
+      window.__skew = 0;
+      const realNow = Date.now;
+      Date.now = () => realNow() + window.__skew;
       window.WebSocket = class extends Real {
         constructor(...a) {
           super(...a);

@@ -49,6 +49,16 @@ export interface ConnState {
   deadline: number | null;
 }
 
+/**
+ * Ms left of the reconnect grace at local time `now` (0 once it has run out; the server then counts me out of the
+ * round, decision #25), or null when the link is not reconnecting. The banner, the badge and the own board all read
+ * the grace from here.
+ */
+export function graceLeftMs(c: ConnState, now: number): number | null {
+  if (c.status !== 'reconnecting') return null;
+  return Math.max(0, (c.deadline ?? now) - now);
+}
+
 /** What to say when the socket (re)opens. */
 type Intent = { t: 'create'; name: string } | { t: 'join'; code: string; name: string; spectate?: boolean };
 
@@ -169,6 +179,11 @@ export class Connection {
   /** Forget the room another tab took over (the player went on without it). */
   dismissReplaced(): void {
     this.replaced = null;
+  }
+
+  /** Local clock now (the clock `state.deadline` is on). */
+  now(): number {
+    return this.clock.now();
   }
 
   /** Server clock now, estimated (ms epoch). */
