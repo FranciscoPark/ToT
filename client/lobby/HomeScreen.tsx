@@ -92,7 +92,6 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
 
   const submit = (kind: 'create' | 'join', spectate = false) => {
     setShown(null);
-    setReplaced(null);
     setOfferSpectate(false);
     const n = checkName(name);
     if (!n.ok) {
@@ -110,6 +109,8 @@ export function HomeScreen({ joinCode }: { joinCode: string | null }) {
       target = c.code;
     }
     saveName(n.name);
+    // Going on without the room the other tab has (the notice stays while the form is still wrong).
+    setReplaced(null);
     store.clearError();
     setPending({ at: Date.now(), spectate });
     if (kind === 'create') conn.create(n.name);

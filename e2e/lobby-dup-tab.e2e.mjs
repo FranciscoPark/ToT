@@ -39,6 +39,14 @@ await test('a duplicated tab takes the seat; the first tab says so and does not 
   await screenshot(first, 'lobby-replaced');
 });
 
+await test('a form that does not pass its check keeps the "continue here" offer', async () => {
+  await first.fill('[data-testid="name-input"]', '');
+  await first.click('[data-testid="create"]');
+  await first.waitForSelector('[data-testid="name-error"][role="alert"]');
+  assert((await first.locator('[data-testid="take-back"]').count()) === 1, 'offer still there');
+  await first.fill('[data-testid="name-input"]', 'Mira');
+});
+
 await test('"continue here" takes the seat back once; now the copy stops', async () => {
   await first.click('[data-testid="take-back"]');
   await first.waitForSelector('[data-testid="room"]');
