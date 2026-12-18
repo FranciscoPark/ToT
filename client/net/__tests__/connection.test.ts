@@ -522,6 +522,39 @@ describe('Connection', () => {
     expect(b.conn.takeBack()).toBe(false);
   });
 
+  it('replaced: the socket is dropped at once; what the play lane sends while out is never delivered after takeBack()', () => {
+    const { clock, net, handled } = setup();
+    const storage = fakeStorage();
+    const a = client(net, clock, storage);
+    a.conn.create('Ann');
+    clock.advance(100);
+    const id = (a.welcomes()[0] as { you: string }).you;
+    const b = client(net, clock, storage);
+    b.conn.resume();
+    clock.advance(100);
+    expect(a.got.some((m) => m.t === 'error' && m.code === 'replaced')).toBe(true);
+    // Idle and closed as soon as `replaced` arrives, not when the server closes the socket later.
+    expect(a.conn.state).toMatchObject({ status: 'idle', deadline: null });
+    expect(a.link!.a.isOpen).toBe(false);
+
+    // The play lane has not noticed yet: a lock, a ready toggle.
+    a.conn.send({ t: 'ready', ready: true });
+    a.conn.send({ t: 'dead', at: clock.now() });
+    clock.advance(5000);
+    const before = (handled.get(id) ?? []).length;
+    expect(a.conn.takeBack()).toBe(true);
+    clock.advance(500);
+    expect(a.conn.state.status).toBe('connected');
+    expect(a.welcomes().at(-1)).toMatchObject({ you: id, resumed: true });
+    clock.advance(5000);
+    expect((handled.get(id) ?? []).slice(before).filter((m) => m.t !== 'ping' && m.t !== 'board')).toEqual([]);
+    expect(a.lastRoom()!.players[0].ready).toBe(false);
+    // New messages after the take-back do arrive, once.
+    a.conn.send({ t: 'ready', ready: true });
+    clock.advance(200);
+    expect((handled.get(id) ?? []).filter((m) => m.t === 'ready')).toEqual([{ t: 'ready', ready: true }]);
+  });
+
   it('an unknown token -> lost and the saved session is cleared', () => {
     const { clock, net } = setup();
     const storage = fakeStorage();

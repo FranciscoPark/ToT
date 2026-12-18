@@ -151,9 +151,16 @@ export class Connection {
     this.replaced = null;
     this.lost = null;
     this.session = r;
-    // The channel was reset when the seat was taken: start both directions over, like a reload without a saved stream.
+    // The other tab's join reset the server's channel: start both directions over with an empty channel, like a
+    // reload without a saved stream (nothing queued while this tab was out may be replayed into the seat).
+    this.channel = new ReliableChannel({ isReliable: (m) => isReliable(m.t), resendMs: RESEND_MS });
     this.welcomed = false;
     this.restoredStream = false;
+    this.attempt = 0;
+    this.you = '';
+    this.garbageRound = 0;
+    this.gid = 0;
+    this.state = { status: 'idle', rttMs: this.state.rttMs, deadline: null };
     this.intent = { t: 'join', code: r.code, name: r.name };
     this.open();
     return true;
@@ -363,9 +370,19 @@ export class Connection {
         if (msg.code === 'replaced') {
           // Another tab with this token (a duplicated tab copies sessionStorage) has the seat now. Stop here and forget
           // the saved session, or home would resume it and take the seat back, and the other tab the same, forever.
+          // The session is set from the first welcome (or the saved one after a reload) until leave(); another tab can only
+          // hold the token after that welcome, and the server only replaces a socket with a session. So it is null here
+          // only after leave() (the player left on purpose: nothing to tell).
           if (this.session) this.replaced = this.session;
           this.intent = null;
+          // Done with this socket at once (as giveUp): nothing the play lane sends from now on goes anywhere.
+          this.stopTimers();
+          const t = this.transport;
+          this.transport = null;
+          this.channel.detach();
+          t?.close();
           this.forgetSession();
+          this.setState({ status: 'idle', rttMs: this.state.rttMs, deadline: null });
         }
         break;
     }
