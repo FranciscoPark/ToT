@@ -116,14 +116,23 @@ export interface Wiretap {
   redelivered: number;
   handled: number;
   threw: number;
+  /** Server clock when the room service last saw each session's socket close (where its grace starts). */
+  closedAt: Map<string, number>;
+  /** Server clock when each session lapsed (grace over: out of the round). */
+  lapsedAt: Map<string, number>;
 }
 
 export function server(opts: { seed?: number; clock?: FakeClock; timings?: Partial<RoomTimings> } = {}) {
   const clock = opts.clock ?? fakeClock();
   const logs: string[] = [];
   let hub!: Hub;
-  const registry: RoomRegistry = createRoomService(() => hub, (l) => logs.push(l), { clock, random: seeded(opts.seed ?? 7), timings: opts.timings });
-  const tap: Wiretap = { attacks: new Map(), deads: new Map(), garbageTo: new Map(), redelivered: 0, handled: 0, threw: 0 };
+  const tap: Wiretap = { attacks: new Map(), deads: new Map(), garbageTo: new Map(), redelivered: 0, handled: 0, threw: 0, closedAt: new Map(), lapsedAt: new Map() };
+  const roomLog = (l: string) => {
+    const lapsed = /: (\S+) lapsed$/.exec(l);
+    if (lapsed) tap.lapsedAt.set(lapsed[1], clock.now());
+    logs.push(l);
+  };
+  const registry: RoomRegistry = createRoomService(() => hub, roomLog, { clock, random: seeded(opts.seed ?? 7), timings: opts.timings });
   const watch = (s: Session) => {
     const send = s.send.bind(s);
     // Garbage counts once per (round, id): a reloaded page is sent some again on purpose (redelivery).
@@ -161,6 +170,10 @@ export function server(opts: { seed?: number; clock?: FakeClock; timings?: Parti
       }
       if (msg.t === 'dead') tap.deads.set(s.id, (tap.deads.get(s.id) ?? 0) + 1);
       registry.handle(s, msg);
+    },
+    disconnected(s) {
+      tap.closedAt.set(s.id, clock.now());
+      registry.disconnected(s);
     },
   };
   hub = new Hub({ rooms, clock, log: (l) => logs.push(l) });
