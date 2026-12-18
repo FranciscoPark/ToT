@@ -275,6 +275,7 @@ export class Room {
     s.name = name;
     s.roomCode = this.code;
     this.cancelEmpty();
+    this.reclaimHost();
     return seat === null;
   }
 
@@ -335,6 +336,8 @@ export class Room {
     s.welcome(this.view(), { spectator: m.seat === null, resumed: true, ...(retaken && { retaken }) });
     s.send({ t: 'resume', round: this.snapshot() });
     if (s.reloaded) this.redeliver(s);
+    // After the welcome: the room broadcast then shows the change, so the new host gets the "you are host" notice.
+    this.reclaimHost();
     this.broadcastRoom();
   }
 
@@ -400,6 +403,16 @@ export class Room {
     for (const m of this.members.values()) if (m.seat !== null) used.add(m.seat);
     for (let i = 0; i < MAX_PLAYERS; i++) if (!used.has(i)) return i;
     return null;
+  }
+
+  /**
+   * The host lapsed while nobody else was connected (one Wi-Fi blip takes every player at once), so the role had
+   * nowhere to go and stayed with the absent host. The first player back (or a new one) takes it. A host who is only
+   * inside the grace keeps it.
+   */
+  private reclaimHost() {
+    const h = this.members.get(this.hostId);
+    if (!h || (!h.connected && h.absent)) this.migrateHost();
   }
 
   /** Host = earliest joiner still here: connected seated players first, then connected spectators, then anyone. */
