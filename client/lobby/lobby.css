@@ -120,6 +120,10 @@
 .join-row .code-field { flex: 1; }
 .join-row .lb-btn { min-width: 96px; min-height: 46px; }
 .home-foot { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+.home-lang { display: flex; justify-content: flex-end; gap: 4px; margin-top: -4px; }
+.home-lang button { appearance: none; font: inherit; font-size: 0.85rem; cursor: pointer; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--l-radius); background: transparent; color: var(--l-muted); }
+.home-lang button[aria-checked='true'] { color: var(--fg); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.home-lang button:not([aria-checked='true']):hover { color: var(--fg); }
 .invite-note { display: grid; gap: 2px; padding: 16px 16px; border-radius: var(--l-radius); background: var(--l-surface); border: 1px solid var(--l-line); }
 .invite-note span { color: var(--l-muted); font-size: 0.9rem; }
 
@@ -264,6 +268,7 @@
   .lobby .lb-chip { padding: var(--space-xs) var(--space-sm); }
   .lobby .results-table th, .lobby .results-table td { padding: 12px 8px; }
   .lobby .home-foot { gap: 8px; }
+  .lobby .home-lang button { min-height: var(--touch-min); min-width: var(--touch-min); }
 }
 @media (hover: none) and (pointer: coarse) {
   /* Key bindings need a keyboard: a phone has none, so the editor is left out (handling, theme, language stay). */
