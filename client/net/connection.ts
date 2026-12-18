@@ -367,7 +367,9 @@ export class Connection {
         }
         const t = this.transport!;
         this.channel.attach((d) => t.send(d), msg.ack, this.clock.now());
-        this.session = { code: msg.room.code, token: msg.token, name: this.intent?.name ?? this.session?.name ?? '' };
+        // A seat taken back by nickname keeps its own spelling (the joiner may have typed 'ann' for 'Ann').
+        const seatName = msg.retaken ? [...msg.room.players, ...msg.room.spectators].find((p) => p.id === msg.you)?.name : undefined;
+        this.session = { code: msg.room.code, token: msg.token, name: seatName ?? this.intent?.name ?? this.session?.name ?? '' };
         this.intent = { t: 'join', code: msg.room.code, name: this.session.name };
         try {
           this.storage?.setItem(TOKEN_KEY, JSON.stringify(this.session));

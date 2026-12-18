@@ -30,7 +30,7 @@ import {
 export interface Session {
   /** Player id (stable for the session). */
   readonly id: string;
-  /** Resume token. */
+  /** Resume token. Read it when needed, never cache it: a takeover by nickname (decision #33) rotates it. */
   readonly token: string;
   name: string;
   /** Room this session belongs to (set by the room service on create/join). */

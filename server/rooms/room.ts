@@ -237,11 +237,6 @@ export class Room {
     return m && !m.connected ? m.s : undefined;
   }
 
-  /** The name clashes with a member whose link is down: the seat is being held for them. */
-  nameHeld(name: string): boolean {
-    return this.heldSession(name) !== undefined;
-  }
-
   get connectedCount(): number {
     let n = 0;
     for (const m of this.members.values()) if (m.connected) n++;

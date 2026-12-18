@@ -109,7 +109,8 @@ export function createRoomService(getHub: () => Hub, log: (l: string) => void, c
         room.resumed(held, true);
         return;
       }
-      if (room.nameTaken(name)) return s.error('nameTaken', held ? 'held' : undefined);
+      // 'held' only tells a watch-only joiner to press Join instead; a refused takeover is a plain clash.
+      if (room.nameTaken(name)) return s.error('nameTaken', held && msg.spectate ? 'held' : undefined);
       const spectator = room.addMember(s, name, !!msg.spectate);
       s.welcome(room.view(), { spectator, resumed: false });
       // Joined mid-round (a late seat waits for the next round, or a spectator): the round in progress, so the

@@ -554,7 +554,10 @@ describe('Connection', () => {
     clock.advance(100);
     expect(b.welcomes()[0]).toMatchObject({ you: id, resumed: true, retaken: true });
     expect(b.conn.state.status).toBe('connected');
-    const newToken = JSON.parse(b.storage.map.get('tot.session')!).token;
+    const saved = JSON.parse(b.storage.map.get('tot.session')!);
+    // The seat keeps its spelling: the saved session says 'Ann', not the 'ann' that was typed.
+    expect(saved.name).toBe('Ann');
+    const newToken = saved.token;
     expect(newToken).not.toBe(oldToken);
     expect(b.lastRoom()!.players.find((p) => p.id === id)).toMatchObject({ connected: true, ready: true });
     // The new stream works both ways.
