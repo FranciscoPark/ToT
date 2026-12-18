@@ -127,6 +127,23 @@ svg {
   background: var(--danger-surface);
   color: var(--danger-text);
 }
+/* "Reload" inside the banner when the server runs a newer build: a text button in the banner's own colour. */
+.conn-reload {
+  margin-left: var(--space-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.conn-reload:hover {
+  text-decoration-thickness: 2px;
+}
+.conn-reload:active {
+  opacity: 0.8;
+}
 
 /* ---------- Host change notice (over every screen). ---------- */
 .host-notice {

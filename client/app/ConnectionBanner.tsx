@@ -10,6 +10,7 @@ import { store, useStore } from '../store/store.ts';
 export function ConnectionBanner() {
   const { t } = useI18n();
   const conn = useStore((s) => s.conn);
+  const outdated = conn.status === 'lost' && store.conn.outdated;
   const inRound = useStore((s) => s.room?.phase === 'countdown' || s.room?.phase === 'playing');
   const [now, setNow] = useState(() => store.conn.now());
   useEffect(() => {
@@ -25,6 +26,15 @@ export function ConnectionBanner() {
       </div>
     );
   }
+  if (outdated)
+    return (
+      <div className="conn-banner" role="alert" data-status="lost" data-reason="outdated">
+        {t('conn.outdated')}
+        <button type="button" className="conn-reload" data-testid="reload" onClick={() => location.reload()}>
+          {t('conn.reload')}
+        </button>
+      </div>
+    );
   if (conn.status === 'lost')
     return (
       <div className="conn-banner" role="alert" data-status="lost">
