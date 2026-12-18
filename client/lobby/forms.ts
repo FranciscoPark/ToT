@@ -68,6 +68,26 @@ export function missingReady(room: RoomView): number {
   return Math.max(0, MIN_PLAYERS_TO_START - readyPlayers(room).length);
 }
 
+/** Seated players who are not ready: they sit out the whole match as watchers once the host starts. */
+export function watcherCount(room: RoomView): number {
+  return room.players.length - readyPlayers(room).length;
+}
+
+/** Line under the ready button for a seated player who is not ready; null once ready (or without a seat). */
+export function readyHintKey(me: Pick<PlayerView, 'ready'> | undefined): 'room.readyHint' | null {
+  return me && !me.ready ? 'room.readyHint' : null;
+}
+
+export type StartHint = { key: 'room.needReady'; n: number } | { key: 'room.canStart' } | { key: 'room.canStartWatchers'; n: number } | { key: 'room.waitHost' };
+
+/** The line under the start button: the host hears who will watch; everyone else waits for the host. */
+export function startHint(room: RoomView, meId: string | undefined): StartHint {
+  if (room.hostId !== meId) return { key: 'room.waitHost' };
+  if (!canStart(room, meId)) return { key: 'room.needReady', n: missingReady(room) };
+  const n = watcherCount(room);
+  return n > 0 ? { key: 'room.canStartWatchers', n } : { key: 'room.canStart' };
+}
+
 /** "75%" / "50%" for a handicap step. */
 export function handicapLabel(step: number): string {
   return `${Math.round(step * 100)}%`;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, NO_HANDICAP, type PlayerView, type RoomView } from '../../../shared/index.ts';
-import { canStart, handicapLabel, matchMinutes, checkCode, checkName, errorField, missingReady, normalizeCode, seatSlots, toggleTargeting } from '../forms.ts';
+import { canStart, handicapLabel, matchMinutes, checkCode, checkName, errorField, missingReady, readyHintKey, startHint, watcherCount, normalizeCode, seatSlots, toggleTargeting } from '../forms.ts';
 
 const player = (id: string, seat: number, ready: boolean): PlayerView => ({
   id,
@@ -118,4 +118,25 @@ describe('targeting toggles', () => {
     expect(toggleTargeting(['random', 'retaliate', 'manual'], 'random', all)).toEqual(['retaliate', 'manual']);
   });
   it('never switches the last mode off', () => expect(toggleTargeting(['manual'], 'manual', all)).toEqual(['manual']));
+});
+
+describe('ready hints', () => {
+  const mix = [player('a', 0, true), player('b', 1, true), player('c', 2, false), player('d', 3, false)];
+  it('a seated player who is not ready is told they will watch; a ready one is not', () => {
+    expect(readyHintKey({ ready: false })).toBe('room.readyHint');
+    expect(readyHintKey({ ready: true })).toBeNull();
+    expect(readyHintKey(undefined)).toBeNull();
+  });
+  it('counts the seated players who are not ready', () => {
+    expect(watcherCount(room(mix))).toBe(2);
+    expect(watcherCount(room([player('a', 0, true), player('b', 1, true)]))).toBe(0);
+  });
+  it('the host hears how many will watch, only once the match can start', () => {
+    expect(startHint(room(mix), 'a')).toEqual({ key: 'room.canStartWatchers', n: 2 });
+    expect(startHint(room([player('a', 0, true), player('b', 1, true)]), 'a')).toEqual({ key: 'room.canStart' });
+    expect(startHint(room([player('a', 0, true), player('b', 1, false)]), 'a')).toEqual({ key: 'room.needReady', n: 1 });
+  });
+  it('a guest only waits for the host', () => {
+    expect(startHint(room(mix), 'c')).toEqual({ key: 'room.waitHost' });
+  });
 });

@@ -77,6 +77,8 @@ export const lobby: Record<keyof typeof en, string> = {
   'room.readyCount': '준비 {n}/{total}',
   'room.needReady': '시작하려면 준비한 사람이 {n}명 더 필요해요.',
   'room.canStart': '준비한 사람이 모두 참가합니다.',
+  'room.canStartWatchers': '준비 안 한 {n}명은 이번 매치를 관전해요.',
+  'room.readyHint': '준비하지 않으면 이번 매치는 관전해요.',
   'room.waitHost': '방장이 시작하기를 기다리는 중.',
   'room.spectating': '빈 자리가 없어서 관전 중이에요.',
   'room.hostMoved': '이제 {name} 님이 방장이에요.',

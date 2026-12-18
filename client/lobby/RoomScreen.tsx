@@ -3,7 +3,7 @@ import { HANDICAP_STEPS, type HandicapStep, MAX_PLAYERS, MAX_WINS_TO_MATCH, MIN_
 import { inviteUrl, navigate } from '../app/router.ts';
 import { errorText, type MessageKey, useI18n } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
-import { canStart, handicapLabel, matchMinutes, missingReady, readyPlayers, ROOM_TOAST_ERRORS, seatSlots, toggleTargeting } from './forms.ts';
+import { canStart, handicapLabel, matchMinutes, readyHintKey, readyPlayers, ROOM_TOAST_ERRORS, seatSlots, startHint, toggleTargeting } from './forms.ts';
 import { HowToPlayButton } from './HowToPlay.tsx';
 import './lobby.css';
 
@@ -49,6 +49,7 @@ export function RoomScreen() {
   const url = inviteUrl(room.code, lanUrls);
   const ready = readyPlayers(room).length;
   const startable = canStart(room, me.id);
+  const hint = startHint(room, me.id);
   const leave = () => {
     store.conn.leave();
     navigate({ name: 'home' }, true);
@@ -125,8 +126,13 @@ export function RoomScreen() {
               </button>
             )}
           </div>
+          {readyHintKey(mine) && (
+            <p className="muted hint" data-testid="ready-hint">
+              {t('room.readyHint')}
+            </p>
+          )}
           <p className="muted hint" data-testid="start-hint">
-            {isHost ? (startable ? t('room.canStart') : t('room.needReady', { n: missingReady(room) })) : t('room.waitHost')}
+            {t(hint.key, 'n' in hint ? { n: hint.n } : undefined)}
           </p>
         </section>
 
