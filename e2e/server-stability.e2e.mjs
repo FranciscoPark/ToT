@@ -207,6 +207,7 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
   // Round 2: x drops 3 s (inside the grace): same seat, still alive.
   await until(() => x.of('start').length >= 2 && x.room?.phase === 'playing', 'round 2 playing');
   const xId = x.id;
+  const round2 = x.of('start').at(-1).round;
   x.goOffline();
   await sleep(1000);
   x.goOnline();
@@ -217,8 +218,14 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
   x.goOffline();
   host.goOffline();
   const droppedAt = Date.now();
-  await until(() => y.of('dead').some((d) => d.player === xId) && y.room.hostId !== host.id, 'x out for this round and the host role moved');
-  assert(Date.now() - droppedAt >= GRACE_MS - 200, `not before the grace (${Date.now() - droppedAt} ms)`);
+  // Timed on the server's own clock: from the close it saw to the lapse it logged (the test's Date.now() around a
+  // proxied socket is only an upper bound on when the server noticed the drop).
+  await until(() => tap.lapsedAt.has(xId) && tap.lapsedAt.has(host.id), 'x and the host lapsed on the server');
+  for (const [who, id] of [['x', xId], ['host', host.id]]) {
+    const grace = tap.lapsedAt.get(id) - tap.closedAt.get(id);
+    assert(grace >= GRACE_MS - 5, `${who} out ${grace} ms after the server saw the drop (grace ${GRACE_MS}); test dropped it ${tap.closedAt.get(id) - droppedAt} ms before the server saw it`);
+  }
+  await until(() => y.of('dead').some((d) => d.player === xId) && y.room.hostId !== host.id, 'y sees x out for this round and the host role moved');
   const held = y.room.players.find((p) => p.id === xId);
   assert(held && !held.connected && held.wins === 1, `x seat and wins held: ${JSON.stringify(held)}`);
   assert(y.room.hostId !== host.id, 'host role moved at the grace');
@@ -227,7 +234,10 @@ await test('real sockets: back inside the grace keeps playing; past the grace ou
   x.goOnline();
   await until(() => x.of('resume').length > resumes, 'x back past the grace');
   assert(x.id === xId && x.of('welcome').at(-1).resumed, 'x resumed the same seat');
-  assert(x.of('resume').at(-1).round?.alive.includes(xId) === false, 'x watches the rest of round 2');
+  // The snapshot that answered this reconnect (not whatever came last): round 2, with x not alive. Round 2 cannot
+  // have ended yet: four players are alive and nobody tops out until finishRound below.
+  const snap = x.of('resume')[resumes].round;
+  assert(snap && snap.round === round2 && !snap.alive.includes(xId), `x watches the rest of round 2: ${JSON.stringify(snap && { round: snap.round, alive: snap.alive })}, round 2 is ${round2}`);
   await finishRound(y, 2);
   // Round 3: x plays with its win intact; the absent host loses it at once.
   await until(() => x.of('start').length >= 3, 'round 3');
