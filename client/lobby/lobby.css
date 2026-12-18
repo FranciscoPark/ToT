@@ -177,6 +177,7 @@
 .results-table th { font-size: 0.85rem; font-weight: 600; color: var(--l-muted); }
 .results-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .results-table tr.winner td { font-weight: 700; }
+.results-table .badge.ok { margin-left: 8px; }
 .results-table tr.winner td:first-child { color: var(--l-accent); }
 .results-actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .results-actions .lb-btn { min-height: 48px; min-width: 140px; }

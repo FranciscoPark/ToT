@@ -93,7 +93,9 @@ export const lobby = {
   'results.rematch': 'Play again',
   'results.rematchSent': 'Waiting for the others ({n}/{total})',
   'results.leave': 'Leave',
-  'results.back': 'Back to lobby',
+  'results.asked': 'Wants a rematch',
+  'results.startNow': 'Start now',
+  'results.countdown': 'Back to the lobby in {n}s',
   'results.spectatorNote': 'You watched this match.',
   // Settings
   'settings.title': 'Settings',

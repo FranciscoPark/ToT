@@ -1,6 +1,9 @@
+import { MIN_PLAYERS_TO_START } from '../../shared/index.ts';
+import { useNow } from '../hud/useNow.ts';
 import { navigate } from '../app/router.ts';
 import { useI18n } from '../i18n/index.ts';
 import { send, store, useStore } from '../store/store.ts';
+import { secondsLeft } from './countdown.ts';
 import { rankPlayers } from './rank.ts';
 import { getTally } from './tally.ts';
 import './lobby.css';
@@ -14,6 +17,7 @@ export function ResultsScreen() {
   const room = useStore((s) => s.room);
   const me = useStore((s) => s.me);
   const matchEnd = useStore((s) => s.matchEnd);
+  const now = useNow(true, 250);
   if (!room || !me) return <main className="lobby results-screen" data-testid="results" />;
 
   const tally = getTally();
@@ -25,6 +29,8 @@ export function ResultsScreen() {
   const winner = room.players.find((p) => p.id === winnerId);
   const mine = room.players.find((p) => p.id === me.id);
   const asked = room.players.filter((p) => p.ready).length;
+  const isHost = room.hostId === me.id;
+  const left = secondsLeft(room.phaseEndsAt, now, (ms) => store.conn.toLocal(ms));
   const hasTally = tally.rounds > 0;
 
   return (
@@ -56,6 +62,7 @@ export function ResultsScreen() {
                   {p.name}
                   {p.id === me.id && <span className="visually-hidden">{` (${t('room.you')})`}</span>}
                   {p.id === room.hostId && <b className="badge host">{t('room.host')}</b>}
+                  {p.ready && <b className="badge ok" data-testid="asked">{t('results.asked')}</b>}
                   {!p.connected && <b className="badge warn">{t('room.offline')}</b>}
                 </td>
                 <td className="num">{wins(p.id)}</td>
@@ -79,6 +86,17 @@ export function ResultsScreen() {
           ) : (
             <p className="muted">{t('results.spectatorNote')}</p>
           )}
+          {isHost && mine && (
+            <button
+              type="button"
+              className="lb-btn"
+              data-testid="results-start"
+              disabled={asked < MIN_PLAYERS_TO_START}
+              onClick={() => send({ t: 'start' })}
+            >
+              {t('results.startNow')}
+            </button>
+          )}
           <button
             type="button"
             className="lb-btn ghost"
@@ -91,6 +109,11 @@ export function ResultsScreen() {
             {t('results.leave')}
           </button>
         </div>
+        {left !== null && (
+          <p className="muted hint" data-testid="results-countdown" data-seconds={left}>
+            {t('results.countdown', { n: left })}
+          </p>
+        )}
       </div>
     </main>
   );
